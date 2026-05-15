@@ -1,0 +1,16 @@
+service_id,client_name,service_type,stylist_name,price,duration_minutes,appointment_date,payment_status,notes,added_by,added_by_role,uploaded_at
+1.0,Emma Johnson,Haircut & Style,Alice Smith,45.0,60,2024-01-10,paid,,system,system,2024-01-10 09:00:00
+2.0,Sarah Williams,Hair Coloring – Full,Bob Davis,130.0,180,2024-01-10,paid,Highlights + toner,system,system,2024-01-10 09:00:00
+3.0,Michael Brown,Beard Trim & Shape,Charlie Wilson,25.0,30,2024-01-11,paid,,system,system,2024-01-10 09:00:00
+4.0,Priya Patel,Bridal Makeup,Alice Smith,200.0,120,2024-01-12,paid,Wedding package,system,system,2024-01-10 09:00:00
+5.0,Lucas Martinez,Hair Wash & Blowdry,Diana Lee,35.0,45,2024-01-13,paid,,system,system,2024-01-10 09:00:00
+6.0,Aisha Khan,Keratin Treatment,Bob Davis,180.0,180,2024-01-14,paid,Smooth & frizz-free,system,system,2024-01-10 09:00:00
+7.0,Tom Henderson,Classic Shave,Charlie Wilson,20.0,25,2024-01-15,paid,,system,system,2024-01-10 09:00:00
+8.0,Sophie Clark,Balayage Coloring,Alice Smith,160.0,210,2024-01-15,pending,Sun-kissed look,system,system,2024-01-10 09:00:00
+9.0,James O'Brien,Hair & Beard Combo,Charlie Wilson,55.0,75,2024-01-16,paid,,system,system,2024-01-10 09:00:00
+10.0,Meera Sharma,Head Spa Treatment,Diana Lee,90.0,90,2024-01-17,paid,Scalp massage + mask,system,system,2024-01-10 09:00:00
+11.0,Nina Robinson,Eyebrow Shaping,Alice Smith,15.0,20,2024-01-18,paid,,system,system,2024-01-10 09:00:00
+12.0,Carlos Fernandez,Hair Straightening,Bob Davis,140.0,150,2024-01-19,paid,Permanent straightening,system,system,2024-01-10 09:00:00
+13.0,Fatima Al-Hassan,Henna Hair Color,Diana Lee,75.0,90,2024-01-20,paid,Natural henna,system,system,2024-01-10 09:00:00
+14.0,Ryan Thompson,Kids Haircut,Charlie Wilson,20.0,30,2024-01-21,paid,Age 8,system,system,2024-01-10 09:00:00
+15.0,Isabella Costa,Nail Art & Manicure,Diana Lee,50.0,60,2024-01-22,paid,Gel polish + art,system,system,2024-01-10 09:00:00
