@@ -1,7 +1,6 @@
-# RBAC System – Auth + Data Services
+# RBAC System — Auth + Data Services
 
-A role-based access control (RBAC) backend split into two FastAPI microservices
-that share a SQLite database and a JWT secret.
+Role-based access control backend with two FastAPI microservices and MongoDB.
 
 ---
 
@@ -10,78 +9,94 @@ that share a SQLite database and a JWT secret.
 ```
 Client
   │
-  ├─► POST /auth/login  ──► Auth Service (port 8001)
-  │         returns JWT          │
-  │                              └─ verifies credentials against shared DB
+  ├─► POST /auth/login ──► Auth Service (port from .env)
+  │        returns JWT
   │
-  └─► Any /data/* or /users/*  ──► Data Service (port 8000)
-        Authorization: Bearer <JWT>    │
-                                       └─ decodes JWT with shared secret
-                                          checks role, performs action,
-                                          reads/writes CSV files in data/
+  └─► /data/* or /users/* ──► Data Service (port from .env)
+        Authorization: Bearer <JWT>
+            │
+            └─ decodes JWT with shared SECRET_KEY (from .env)
+               checks role → reads/writes CSV files
+               manages users in MongoDB
 ```
 
-### Shared components
-| File | Purpose |
-|------|---------|
-| `shared/config.py` | Constants: SECRET_KEY, DB URL, categories, roles |
-| `shared/models.py` | SQLAlchemy ORM: `Role`, `User`, `ChangeRequest` |
-| `shared/database.py` | Engine + `get_db()` dependency |
-| `shared/security.py` | `get_password_hash`, `verify_password`, `create_access_token`, `decode_token` |
+---
+
+## Project Structure
+
+```
+rbac_system/
+├── .env                          ← ALL secrets (never commit)
+├── .env.example                  ← safe template to commit
+├── .gitignore
+├── requirements.txt
+├── init_db.py                    ← run once to seed MongoDB
+├── run_auth.py                   ← start Auth Service
+├── run_data.py                   ← start Data Service
+├── check.py                      ← pre-flight diagnostic
+│
+├── shared/
+│   ├── _path_setup.py            ← sys.path fix (Windows/Mac/Linux)
+│   ├── config.py                 ← loads everything from .env
+│   ├── database.py               ← MongoDB client + indexes
+│   └── security.py               ← JWT + password hashing
+│
+├── auth_service/
+│   ├── schemas.py
+│   └── main.py                   ← FastAPI app (port 8001)
+│
+├── data_service/
+│   ├── dependencies.py           ← get_current_user, require_roles
+│   ├── main.py                   ← FastAPI app (port 8000)
+│   ├── routers/
+│   │   ├── data.py               ← /data/* endpoints
+│   │   └── users.py              ← /users/* endpoints
+│   └── utils/
+│       └── file_handler.py       ← CSV/Excel read-write
+│
+└── data/
+    └── salon.csv                 ← pre-seeded salon data (15 rows)
+```
 
 ---
 
-## Roles & Permissions
-
-| Action | Manager | Salesperson | HR |
-|--------|:-------:|:-----------:|:--:|
-| Login | ✅ | ✅ | ✅ |
-| Read CSV data | ✅ | ✅ | ✅ |
-| Upload CSV / Excel | ✅ | ✅ | ❌ |
-| Update a row directly | ✅ | ❌ | ❌ |
-| Delete a row directly | ✅ | ❌ | ❌ |
-| Submit change request (update/delete) | ❌ | ✅ | ❌ |
-| Approve / reject change requests | ✅ | ❌ | ❌ |
-| Create new users | ❌ | ❌ | ✅ |
-| List / view users | ✅ | ❌ | ✅ |
-| Activate / deactivate users | ❌ | ❌ | ✅ |
-
----
-
-## Predefined Categories
-
-`salon` · `supermarket` · `restaurant` · `pharmacy` · `electronics`
-
-Use `category=others` with `custom_category=<name>` in the upload endpoint to
-create a brand-new category on the fly.
-
----
-
-## Quick Start
+## Setup
 
 ### 1. Install dependencies
 ```bash
-cd rbac_system/
 pip install -r requirements.txt
 ```
 
-### 2. Initialise the database & seed data
+### 2. Configure `.env`
+```bash
+cp .env.example .env
+# Edit .env — set SECRET_KEY, MONGODB_URL, etc.
+```
+
+### 3. Start MongoDB
+Make sure MongoDB is running on the URL set in `.env` (default: `mongodb://localhost:27017`).
+
+### 4. Seed the database
 ```bash
 python init_db.py
 ```
-Creates `rbac.db` with three roles and three default users (see output for credentials).
 
-### 3. Start the Auth Service
+### 5. Run pre-flight check
 ```bash
-PYTHONPATH=. uvicorn auth_service.main:app --port 8001 --reload
+python check.py
+```
+All items should show `OK`. If MongoDB shows `FAIL`, check that it is running.
+
+### 6. Start the services
+```bash
+# Terminal 1
+python run_auth.py
+
+# Terminal 2
+python run_data.py
 ```
 
-### 4. Start the Data Service (new terminal)
-```bash
-PYTHONPATH=. uvicorn data_service.main:app --port 8000 --reload
-```
-
-### 5. Interactive API docs
+### 7. Open Swagger UI
 - Auth Service → http://localhost:8001/docs
 - Data Service → http://localhost:8000/docs
 
@@ -97,150 +112,91 @@ PYTHONPATH=. uvicorn data_service.main:app --port 8000 --reload
 
 ---
 
+## Role Permissions
+
+| Action | Manager | Salesperson | HR |
+|--------|:-------:|:-----------:|:--:|
+| Login | ✅ | ✅ | ✅ |
+| Read CSV data | ✅ | ✅ | ✅ |
+| Upload CSV / Excel | ✅ | ✅ | ❌ |
+| Update a row directly | ✅ | ❌ | ❌ |
+| Delete a row directly | ✅ | ❌ | ❌ |
+| Submit change request | ❌ | ✅ | ❌ |
+| Approve / reject requests | ✅ | ❌ | ❌ |
+| Create users | ❌ | ❌ | ✅ |
+| List / view users | ✅ | ❌ | ✅ |
+| Activate / deactivate users | ❌ | ❌ | ✅ |
+
+---
+
 ## API Reference
 
-### Auth Service (port 8001)
+### Auth Service
 
-#### `POST /auth/login`
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/auth/login` | Login → returns JWT |
+| GET | `/auth/verify?token=<JWT>` | Verify a token |
+| GET | `/auth/me?token=<JWT>` | Current user info |
+| GET | `/health` | Liveness probe |
+
+**Login body:**
 ```json
 { "username": "manager_admin", "password": "Manager@2024" }
 ```
-Returns:
-```json
-{
-  "access_token": "<JWT>",
-  "token_type": "bearer",
-  "username": "manager_admin",
-  "role": "manager",
-  "user_id": 1
-}
-```
-
-#### `GET /auth/verify?token=<JWT>`
-Verifies a token. Returns `{ "valid": true, "username": "...", "role": "..." }`.
-
-#### `GET /auth/me?token=<JWT>`
-Returns full user info for the token owner.
 
 ---
 
-### Data Service (port 8000)
+### Data Service
 All endpoints require `Authorization: Bearer <JWT>`.
 
-#### Categories
+**Data endpoints:**
 
-| Method | Path | Roles | Description |
-|--------|------|-------|-------------|
-| GET | `/data/` | all | List all categories + row counts |
-| GET | `/data/categories` | all | Predefined + existing categories |
-
-#### Data CRUD
-
-| Method | Path | Roles | Description |
-|--------|------|-------|-------------|
-| GET | `/data/{category}?page=1&page_size=50` | all | Read paginated rows |
-| POST | `/data/upload` | manager, salesperson | Upload CSV or Excel |
-| PUT | `/data/{category}/{row_id}` | manager | Update row fields |
-| DELETE | `/data/{category}/{row_id}` | manager | Delete a row |
+| Method | Path | Roles |
+|--------|------|-------|
+| GET | `/data/` | all |
+| GET | `/data/categories` | all |
+| GET | `/data/{category}?page=1&page_size=50` | all |
+| POST | `/data/upload` | manager, salesperson |
+| PUT | `/data/{category}/{row_id}` | manager |
+| DELETE | `/data/{category}/{row_id}` | manager |
 
 **Upload form fields:**
-- `file` – the CSV or Excel file
-- `category` – one of the predefined names, or `"others"`
-- `custom_category` – required only when `category="others"`
+- `file` — CSV or Excel file
+- `category` — predefined name or `others`
+- `custom_category` — required when `category=others`
 
-**Update body:**
-```json
-{ "updates": { "price": 55.00, "payment_status": "paid" } }
-```
+**Change request endpoints:**
 
-#### Change Requests (salesperson ↔ manager workflow)
+| Method | Path | Roles |
+|--------|------|-------|
+| POST | `/data/change-request` | salesperson |
+| GET | `/data/change-requests/my` | salesperson |
+| GET | `/data/change-requests/all` | manager |
+| POST | `/data/change-requests/{id}/resolve` | manager |
 
-| Method | Path | Roles | Description |
-|--------|------|-------|-------------|
-| POST | `/data/change-request` | salesperson | Ask manager to update/delete |
-| GET | `/data/change-requests/my` | salesperson | View own requests |
-| GET | `/data/change-requests/all` | manager | View all requests |
-| POST | `/data/change-requests/{id}/resolve` | manager | Approve or reject |
+**User endpoints:**
 
-**Submit change request body:**
-```json
-{
-  "category": "salon",
-  "row_id": 3,
-  "action": "update",
-  "reason": "Wrong price entered",
-  "new_data": { "price": 60.00 }
-}
-```
-
-**Resolve body:**
-```json
-{ "decision": "approved" }
-```
-
-#### Users (HR)
-
-| Method | Path | Roles | Description |
-|--------|------|-------|-------------|
-| POST | `/users/` | hr | Create new user |
-| GET | `/users/` | hr, manager | List all users |
-| GET | `/users/{id}` | hr, manager | Get one user |
-| PUT | `/users/{id}` | hr | Update email / password / role |
-| PATCH | `/users/{id}/toggle-active` | hr | Enable / disable account |
-
-**Create user body:**
-```json
-{
-  "username": "jane_sales",
-  "email": "jane@company.com",
-  "password": "SecurePass@1",
-  "role": "salesperson"
-}
-```
+| Method | Path | Roles |
+|--------|------|-------|
+| POST | `/users/` | hr |
+| GET | `/users/` | hr, manager |
+| GET | `/users/{id}` | hr, manager |
+| PUT | `/users/{id}` | hr |
+| PATCH | `/users/{id}/toggle-active` | hr |
 
 ---
 
-## CSV File Behaviour
+## Categories
 
-- Each category maps to `data/<category>.csv`
-- Uploading to an **existing** category **appends** rows; columns are aligned (missing ones become empty).
-- Uploading to a **new** category creates the file.
-- Every row carries three metadata columns automatically added at upload time:
+Predefined: `salon` · `supermarket` · `restaurant` · `pharmacy` · `electronics`
 
-  | Column | Value |
-  |--------|-------|
-  | `added_by` | uploader's username |
-  | `added_by_role` | uploader's role |
-  | `uploaded_at` | UTC timestamp |
+Use `category=others` + `custom_category=<name>` in the upload form to create any new category on the fly.
 
-- Row IDs are **0-based integer indices** (shown as `row_id` in read responses).
-  After a delete the indices are compacted — always fetch fresh data before
-  referencing a row_id.
+Every uploaded row automatically gets these columns appended:
 
----
-
-## Project Structure
-
-```
-rbac_system/
-├── shared/
-│   ├── config.py       # constants
-│   ├── database.py     # SQLAlchemy engine + get_db
-│   ├── models.py       # ORM models (Role, User, ChangeRequest)
-│   └── security.py     # password hashing + JWT
-├── auth_service/
-│   ├── schemas.py
-│   └── main.py         # FastAPI app – port 8001
-├── data_service/
-│   ├── dependencies.py # get_current_user, require_roles
-│   ├── main.py         # FastAPI app – port 8000
-│   ├── routers/
-│   │   ├── data.py     # /data/* endpoints
-│   │   └── users.py    # /users/* endpoints
-│   └── utils/
-│       └── file_handler.py  # CSV / Excel read-write helpers
-├── data/
-│   └── salon.csv       # pre-seeded salon data
-├── init_db.py          # bootstrap script
-└── requirements.txt
-```
+| Column | Value |
+|--------|-------|
+| `added_by` | uploader's username |
+| `added_by_role` | uploader's role |
+| `uploaded_at` | UTC timestamp |

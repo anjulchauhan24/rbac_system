@@ -12,18 +12,18 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     username: str
     role: str
-    user_id: int
+    user_id: str          # MongoDB ObjectId as string
 
 
 class VerifyResponse(BaseModel):
     valid: bool
     username: str
-    user_id: int
+    user_id: str
     role: str
 
 
 class UserInfo(BaseModel):
-    id: int
+    id: str
     username: str
     email: str
     role: str

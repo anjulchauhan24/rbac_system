@@ -1,8 +1,10 @@
-"""Start the Auth Service. Run: python run_auth.py"""
-import shared._path_setup  # must be first — fixes all import paths on Windows
+"""Start the Auth Service.  Run: python run_auth.py"""
+import shared._path_setup   # fixes sys.path on Windows/Mac/Linux
+
 import uvicorn
+from shared.config import AUTH_SERVICE_PORT
 
 if __name__ == "__main__":
-    print("Starting Auth Service on http://localhost:8001")
-    print("Swagger UI -> http://localhost:8001/docs")
-    uvicorn.run("auth_service.main:app", host="0.0.0.0", port=8001, reload=True)
+    print(f"Starting Auth Service  →  http://localhost:{AUTH_SERVICE_PORT}")
+    print(f"Swagger UI             →  http://localhost:{AUTH_SERVICE_PORT}/docs")
+    uvicorn.run("auth_service.main:app", host="0.0.0.0", port=AUTH_SERVICE_PORT, reload=True)
