@@ -23,7 +23,8 @@ ALGORITHM                   = os.getenv("ALGORITHM")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "480"))
 
 MONGODB_URL                 = os.getenv("MONGODB_URL")
-MONGODB_DB_NAME             = os.getenv("MONGODB_DB_NAME")
+MONGODB_AUTH_DB_NAME        = os.getenv("MONGODB_AUTH_DB_NAME")
+MONGODB_DATA_DB_NAME        = os.getenv("MONGODB_DATA_DB_NAME")
 
 AUTH_SERVICE_PORT           = int(os.getenv("AUTH_SERVICE_PORT", "8001"))
 DATA_SERVICE_PORT           = int(os.getenv("DATA_SERVICE_PORT", "8000"))
@@ -31,10 +32,11 @@ DATA_SERVICE_PORT           = int(os.getenv("DATA_SERVICE_PORT", "8000"))
 
 # ── Startup validation ────────────────────────────────────────────────────────
 _required = {
-    "SECRET_KEY":       SECRET_KEY,
-    "ALGORITHM":        ALGORITHM,
-    "MONGODB_URL":      MONGODB_URL,
-    "MONGODB_DB_NAME":  MONGODB_DB_NAME,
+    "SECRET_KEY":            SECRET_KEY,
+    "ALGORITHM":             ALGORITHM,
+    "MONGODB_URL":           MONGODB_URL,
+    "MONGODB_AUTH_DB_NAME":  MONGODB_AUTH_DB_NAME,
+    "MONGODB_DATA_DB_NAME":  MONGODB_DATA_DB_NAME,
 }
 _missing = [k for k, v in _required.items() if not v]
 if _missing:

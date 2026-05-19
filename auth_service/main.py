@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from jose import JWTError
 from datetime import timedelta
 
-from shared.database import get_db, ensure_indexes
+from shared.database import get_auth_db, ensure_indexes
 from shared.security import verify_password, create_access_token, decode_token
 from shared.config import ACCESS_TOKEN_EXPIRE_MINUTES
 from auth_service.schemas import LoginRequest, TokenResponse, VerifyResponse, UserInfo
@@ -41,7 +41,7 @@ def startup():
 # ── Helper ────────────────────────────────────────────────────────────────────
 
 def _find_user(username: str) -> dict | None:
-    return get_db().users.find_one({"username": username})
+    return get_auth_db().users.find_one({"username": username})
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────

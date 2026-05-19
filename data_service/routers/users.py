@@ -20,7 +20,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from shared.database import get_db
+from shared.database import get_auth_db
 from shared.security import get_password_hash
 from shared.config import VALID_ROLES
 from data_service.dependencies import require_roles
@@ -69,7 +69,7 @@ def create_user(
     body: CreateUserRequest,
     current_user: dict = Depends(require_roles("hr")),
 ):
-    db = get_db()
+    db = get_auth_db()
     if body.role not in VALID_ROLES:
         raise HTTPException(status_code=400,
                             detail=f"Invalid role '{body.role}'. Valid: {', '.join(VALID_ROLES)}")
@@ -94,7 +94,7 @@ def create_user(
 
 @router.get("/", summary="HR / Manager: list all users")
 def list_users(current_user: dict = Depends(require_roles("hr", "manager"))):
-    return [_fmt(u) for u in get_db().users.find().sort("username", 1)]
+    return [_fmt(u) for u in get_auth_db().users.find().sort("username", 1)]
 
 
 @router.get("/{user_id}", summary="HR / Manager: get one user")
@@ -102,7 +102,7 @@ def get_user(
     user_id: str,
     current_user: dict = Depends(require_roles("hr", "manager")),
 ):
-    u = get_db().users.find_one({"_id": _oid(user_id)})
+    u = get_auth_db().users.find_one({"_id": _oid(user_id)})
     if not u:
         raise HTTPException(status_code=404, detail=f"User '{user_id}' not found.")
     return _fmt(u)
@@ -113,7 +113,7 @@ def toggle_active(
     user_id: str,
     current_user: dict = Depends(require_roles("hr")),
 ):
-    db = get_db()
+    db = get_auth_db()
     if str(current_user["_id"]) == user_id:
         raise HTTPException(status_code=400, detail="Cannot deactivate your own account.")
 
@@ -136,7 +136,7 @@ def update_user(
     body: UpdateUserRequest,
     current_user: dict = Depends(require_roles("hr")),
 ):
-    db  = get_db()
+    db  = get_auth_db()
     oid = _oid(user_id)
     u   = db.users.find_one({"_id": oid})
     if not u:

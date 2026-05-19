@@ -7,9 +7,8 @@ from bson import ObjectId
  
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
- 
-from shared.database import get_db
+
+from shared.database import get_data_db
 from shared.config import PREDEFINED_CATEGORIES
 from data_service.dependencies import get_current_user, require_roles
 from data_service.utils.file_handler import (
@@ -80,7 +79,7 @@ def get_all_change_requests(
     status_filter: Optional[str] = Query(None, description="pending | approved | rejected"),
     current_user: dict = Depends(require_roles("manager")),
 ):
-    db = get_db()
+    db = get_data_db()
     q = {}
     if status_filter:
         q["status"] = status_filter
@@ -89,7 +88,7 @@ def get_all_change_requests(
  
 @router.get("/change-requests/my", summary="Salesperson: view own change requests")
 def get_my_change_requests(current_user: dict = Depends(require_roles("salesperson"))):
-    db = get_db()
+    db = get_data_db()
     return [_fmt_cr(r) for r in
             db.change_requests.find({"requester_username": current_user["username"]})
                                .sort("created_at", -1)]
@@ -104,7 +103,7 @@ def resolve_change_request(
     if body.decision not in ("approved", "rejected"):
         raise HTTPException(status_code=400, detail="decision must be 'approved' or 'rejected'.")
  
-    db = get_db()
+    db = get_data_db()
     try:
         oid = ObjectId(request_id)
     except Exception:
@@ -192,7 +191,7 @@ def submit_change_request(
         raise HTTPException(status_code=400,
                             detail=f"row_id {body.row_id} out of range (0–{len(df)-1}).")
  
-    db = get_db()
+    db = get_data_db()
     doc = {
         "requester_username": current_user["username"],
         "category": body.category,

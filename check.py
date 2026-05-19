@@ -12,9 +12,12 @@ def fail(label, e): print(f"  FAIL  {label}: {e}"); errors.append(e)
 # 1. Config
 try:
     from shared.config import (SECRET_KEY, ALGORITHM, MONGODB_URL,
-                                MONGODB_DB_NAME, PREDEFINED_CATEGORIES)
+                                MONGODB_AUTH_DB_NAME, MONGODB_DATA_DB_NAME,
+                                PREDEFINED_CATEGORIES)
     ok("shared.config loaded from .env")
-    ok(f"MongoDB → {MONGODB_URL} / {MONGODB_DB_NAME}")
+    ok(f"MongoDB → {MONGODB_URL}")
+    ok(f"Auth DB  → {MONGODB_AUTH_DB_NAME}")
+    ok(f"Data DB  → {MONGODB_DATA_DB_NAME}")
     ok(f"Auth port=8001  Data port=8000")
     ok(f"Categories: {PREDEFINED_CATEGORIES}")
 except Exception as e: fail("shared.config", e)
@@ -27,16 +30,20 @@ try:
     ok("JWT encode / decode")
 except Exception as e: fail("JWT", e)
 
-# 3. MongoDB connection + indexes
+# 3. MongoDB connections + indexes
 try:
-    from shared.database import get_db, ensure_indexes
+    from shared.database import get_auth_db, get_data_db, ensure_indexes
 
-    db = get_db()
-    db.command("ping")
-    ok(f"MongoDB connection  db='{db.name}'")
+    auth_db = get_auth_db()
+    auth_db.command("ping")
+    ok(f"MongoDB auth connection  db='{auth_db.name}'")
+
+    data_db = get_data_db()
+    data_db.command("ping")
+    ok(f"MongoDB data connection  db='{data_db.name}'")
 
     # Remove any corrupt/null-email documents left from previous runs
-    removed = db.users.delete_many({"email": None}).deleted_count
+    removed = auth_db.users.delete_many({"email": None}).deleted_count
     if removed:
         print(f"  INFO  Cleaned {removed} document(s) with null email from users collection")
 
@@ -46,8 +53,8 @@ except Exception as e: fail("MongoDB", e)
 
 # 4. Existing users
 try:
-    from shared.database import get_db
-    users = list(get_db().users.find({}, {"username": 1, "role": 1}))
+    from shared.database import get_auth_db
+    users = list(get_auth_db().users.find({}, {"username": 1, "role": 1}))
     if not users:
         print("  INFO  users collection is empty — run: python init_db.py")
     else:
