@@ -6,16 +6,14 @@ GET   /auth/verify   → verify a JWT
 GET   /auth/me       → current user info from JWT
 GET   /health        → liveness probe
 """
-import shared._path_setup
-
 from fastapi import FastAPI, HTTPException, status, Query
 from fastapi.middleware.cors import CORSMiddleware
 from jose import JWTError
 from datetime import timedelta
 
-from shared.database import get_db, ensure_indexes
-from shared.security import verify_password, create_access_token, decode_token
-from shared.config import ACCESS_TOKEN_EXPIRE_MINUTES
+from auth_service.database import get_db, ensure_indexes
+from auth_service.security import verify_password, create_access_token, decode_token
+from auth_service.config import ACCESS_TOKEN_EXPIRE_MINUTES
 from auth_service.schemas import LoginRequest, TokenResponse, VerifyResponse, UserInfo
 
 app = FastAPI(

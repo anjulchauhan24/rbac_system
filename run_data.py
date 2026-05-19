@@ -1,8 +1,6 @@
 """Start the Data Service.  Run: python run_data.py"""
-import shared._path_setup   # fixes sys.path on Windows/Mac/Linux
-
 import uvicorn
-from shared.config import DATA_SERVICE_PORT
+from data_service.config import DATA_SERVICE_PORT
 
 if __name__ == "__main__":
     print(f"Starting Data Service  →  http://localhost:{DATA_SERVICE_PORT}")

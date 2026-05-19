@@ -1,15 +1,8 @@
-"""
-shared/security.py
-==================
-Password hashing and JWT helpers.
-All secrets come from shared.config (which reads from .env).
-"""
-import shared._path_setup
-
+"""auth_service/security.py — JWT and password helpers."""
 from datetime import datetime, timedelta
 from jose import jwt
 from passlib.context import CryptContext
-from shared.config import SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES
+from auth_service.config import SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 

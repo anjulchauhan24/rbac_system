@@ -1,0 +1,28 @@
+"""data_service/database.py — MongoDB connections for both databases."""
+from pymongo import MongoClient, ASCENDING
+from pymongo.database import Database
+from data_service.config import MONGODB_URL, MONGODB_AUTH_DB_NAME, MONGODB_DATA_DB_NAME
+
+_client: MongoClient | None = None
+
+
+def _get_client() -> MongoClient:
+    global _client
+    if _client is None:
+        _client = MongoClient(MONGODB_URL)
+    return _client
+
+
+def get_auth_db() -> Database:
+    """rbac_auth_db — users collection."""
+    return _get_client()[MONGODB_AUTH_DB_NAME]
+
+
+def get_data_db() -> Database:
+    """rbac_data_db — change_requests collection."""
+    return _get_client()[MONGODB_DATA_DB_NAME]
+
+
+def ensure_indexes() -> None:
+    get_data_db().change_requests.create_index([("status", ASCENDING)])
+    get_data_db().change_requests.create_index([("requester_username", ASCENDING)])

@@ -5,12 +5,10 @@ CRUD operations on CSV data files with role-based access.
 JWT tokens issued by the Auth Service are verified locally
 using the shared SECRET_KEY — no extra service call needed.
 """
-import shared._path_setup
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from shared.database import ensure_indexes
+from data_service.database import ensure_indexes
 from data_service.routers.data  import router as data_router
 from data_service.routers.users import router as users_router
 

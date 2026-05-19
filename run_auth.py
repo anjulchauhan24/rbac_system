@@ -1,8 +1,6 @@
 """Start the Auth Service.  Run: python run_auth.py"""
-import shared._path_setup   # fixes sys.path on Windows/Mac/Linux
-
 import uvicorn
-from shared.config import AUTH_SERVICE_PORT
+from auth_service.config import AUTH_SERVICE_PORT
 
 if __name__ == "__main__":
     print(f"Starting Auth Service  →  http://localhost:{AUTH_SERVICE_PORT}")

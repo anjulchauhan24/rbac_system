@@ -7,12 +7,11 @@ Run once before starting the services:
 
     python init_db.py
 """
-import shared._path_setup
-
 from datetime import datetime
-from shared.database import get_db, ensure_indexes
-from shared.security import get_password_hash
-from shared.config import DATA_DIR, VALID_ROLES
+from auth_service.database import get_db, ensure_indexes
+from auth_service.security import get_password_hash
+from auth_service.config import MONGODB_AUTH_DB_NAME
+from data_service.config import DATA_DIR, VALID_ROLES, MONGODB_DATA_DB_NAME
 
 DEFAULT_USERS = [
     {
@@ -39,8 +38,8 @@ DEFAULT_USERS = [
 def init():
     print("Connecting to MongoDB...")
     db = get_db()
-    db.command("ping")   # will raise if MongoDB is not running
-    print(f"Connected to database: '{db.name}'")
+    db.command("ping")
+    print(f"Connected to auth database: '{db.name}'")
 
     print("\nCreating indexes...")
     ensure_indexes()
@@ -70,8 +69,9 @@ def init():
     for u in DEFAULT_USERS:
         print(f"  {u['role']:12s}  {u['username']:20s}  {u['password']}")
     print("=" * 50)
-    print(f"\n  MongoDB DB   : {db.name}")
-    print(f"  Collections  : {db.list_collection_names()}")
+    print(f"\n  Auth DB : {MONGODB_AUTH_DB_NAME}")
+    print(f"  Data DB : {MONGODB_DATA_DB_NAME}")
+    print(f"  Collections: {db.list_collection_names()}")
     print("\nDone! Start the services:")
     print("  python run_auth.py   ← Terminal 1")
     print("  python run_data.py   ← Terminal 2")

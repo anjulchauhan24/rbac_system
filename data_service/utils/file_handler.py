@@ -10,8 +10,6 @@ Rules:
   • Every uploaded row gets:  added_by, added_by_role, uploaded_at
   • row_id is the 0-based integer index (re-inserted on read, not stored)
 """
-import shared._path_setup
-
 import io
 import os
 from datetime import datetime
@@ -20,7 +18,7 @@ from typing import Optional
 
 import pandas as pd
 
-from shared.config import DATA_DIR
+from data_service.config import DATA_DIR
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
