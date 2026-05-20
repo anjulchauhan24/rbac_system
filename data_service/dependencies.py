@@ -1,24 +1,30 @@
 """
 data_service/dependencies.py
 =============================
-FastAPI dependencies used by all data service routers.
+JWT verification and role-based access control for data service.
 
-  get_current_user   → decode Bearer JWT → return user dict from MongoDB
-  require_roles(...) → dependency factory that enforces role access
+  get_current_user   → decode Bearer JWT → return active user from auth MongoDB
+  require_roles(...) → dependency factory that enforces role-based data access
 """
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import JWTError
+from jose import jwt, JWTError
 
 from data_service.database import get_auth_db
-from data_service.security import decode_token
+from data_service.config import SECRET_KEY, ALGORITHM
 
 bearer_scheme = HTTPBearer()
+
+
+def decode_token(token: str) -> dict:
+    """Decode JWT token. Raises JWTError if invalid or expired."""
+    return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
 
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> dict:
+    """Decode JWT token and return active user from MongoDB."""
     token = credentials.credentials
     try:
         payload = decode_token(token)
@@ -40,9 +46,12 @@ def get_current_user(
 
 def require_roles(*roles: str):
     """
+    Role-based access control for data operations.
+    
     Usage:
         @router.get("/endpoint")
         def endpoint(user = Depends(require_roles("manager", "hr"))):
+            ...
     """
     def checker(current_user: dict = Depends(get_current_user)) -> dict:
         if current_user["role"] not in roles:
@@ -55,4 +64,5 @@ def require_roles(*roles: str):
                 ),
             )
         return current_user
+
     return checker

@@ -19,3 +19,6 @@ _missing = [k for k, v in {
 }.items() if not v]
 if _missing:
     raise RuntimeError(f"Missing env vars: {', '.join(_missing)}")
+
+# App constants
+VALID_ROLES = ["manager", "salesperson", "hr"]

@@ -9,8 +9,8 @@ load_dotenv(BASE_DIR / ".env")
 SECRET_KEY                  = os.getenv("SECRET_KEY")
 ALGORITHM                   = os.getenv("ALGORITHM", "HS256")
 MONGODB_URL                 = os.getenv("MONGODB_URL")
-MONGODB_AUTH_DB_NAME        = os.getenv("MONGODB_AUTH_DB_NAME")   # users
-MONGODB_DATA_DB_NAME        = os.getenv("MONGODB_DATA_DB_NAME")   # change_requests
+MONGODB_AUTH_DB_NAME        = os.getenv("MONGODB_AUTH_DB_NAME")   # users collection
+MONGODB_DATA_DB_NAME        = os.getenv("MONGODB_DATA_DB_NAME")   # change_requests collection
 DATA_SERVICE_PORT           = int(os.getenv("DATA_SERVICE_PORT", "8000"))
 
 _missing = [k for k, v in {
@@ -24,4 +24,3 @@ if _missing:
 # App constants
 DATA_DIR              = BASE_DIR / "data"
 PREDEFINED_CATEGORIES = ["salon", "supermarket", "restaurant", "pharmacy", "electronics"]
-VALID_ROLES           = ["manager", "salesperson", "hr"]
