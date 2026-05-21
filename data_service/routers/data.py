@@ -1,18 +1,35 @@
-import os
+"""
+data_service/routers/data.py
+==============================
+All data-management endpoints.  Data is stored in MongoDB; reads and
+downloads are served as JSON or CSV on demand — no flat files on disk.
+
+Route order matters in FastAPI.  Static paths and "sub-resource" paths
+(/{category}/search, /{category}/download) are always declared BEFORE
+the catch-all /{category}/{doc_id} pair.
+"""
+import io
 from datetime import datetime
 from typing import Optional
-from bson import ObjectId
 
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from data_service.database import get_data_db
 from data_service.config import PREDEFINED_CATEGORIES
 from data_service.dependencies import get_current_user, require_roles
 from data_service.utils.file_handler import (
-    upload_data, read_category_data, update_row, delete_row,
-    list_categories, category_exists, get_category_path,
+    upload_data,
+    read_category_data,
+    search_data,
+    get_all_as_csv,
+    update_document,
+    delete_document,
+    list_categories,
+    category_exists,
+    get_field_names,
 )
 
 router = APIRouter(prefix="/data", tags=["Data Management"])
@@ -20,85 +37,111 @@ router = APIRouter(prefix="/data", tags=["Data Management"])
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
-class RowUpdateRequest(BaseModel):
+class DocUpdateRequest(BaseModel):
     updates: dict
+
 
 class ChangeRequestCreate(BaseModel):
     category: str
-    row_id: int
-    action: str
-    reason: str
+    doc_id:   str          # MongoDB _id string (get it from /data/{category} or search)
+    action:   str          # "update" | "delete"
+    reason:   str
     new_data: Optional[dict] = None
 
-class ResolveDecision(BaseModel):
-    decision: str   # "approved" | "rejected"
 
+class ResolveDecision(BaseModel):
+    decision: str          # "approved" | "rejected"
+
+
+# ── Formatting helper ─────────────────────────────────────────────────────────
 
 def _fmt_cr(r: dict) -> dict:
     return {
-        "id": str(r["_id"]),
-        "requester": r.get("requester_username", ""),
-        "category": r["category"],
-        "row_id": r["row_id"],
-        "action": r["action"],
-        "new_data": r.get("new_data"),
-        "reason": r.get("reason"),
-        "status": r["status"],
-        "created_at": str(r.get("created_at", "")),
+        "id":          str(r["_id"]),
+        "requester":   r.get("requester_username", ""),
+        "category":    r["category"],
+        "doc_id":      r.get("doc_id", ""),
+        "action":      r["action"],
+        "new_data":    r.get("new_data"),
+        "reason":      r.get("reason"),
+        "status":      r["status"],
+        "created_at":  str(r.get("created_at", "")),
         "resolved_at": str(r["resolved_at"]) if r.get("resolved_at") else None,
         "resolved_by": r.get("resolved_by"),
     }
 
 
-# ── Categories ────────────────────────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
+#  STATIC / FIXED-PATH ROUTES  (must come before parameterized ones)
+# ══════════════════════════════════════════════════════════════════════════════
 
-@router.get("/categories", summary="List predefined & existing categories")
+@router.get("/categories", summary="List predefined + existing categories")
 def get_categories(current_user: dict = Depends(get_current_user)):
     existing = list_categories()
-    return {"predefined": PREDEFINED_CATEGORIES,
-            "existing_files": existing,
-            "all": sorted(set(PREDEFINED_CATEGORIES + existing)),
-            "note": "Use category='others' + custom_category=<name> to create a new one."}
+    return {
+        "predefined":    PREDEFINED_CATEGORIES,
+        "existing":      existing,
+        "all":           sorted(set(PREDEFINED_CATEGORIES + existing)),
+        "note":          "Use category='others' + custom_category=<name> for a new category.",
+    }
 
-@router.get("/", summary="All categories with row counts")
+
+@router.get("/", summary="All categories with document counts")
 def list_all_categories(current_user: dict = Depends(get_current_user)):
     result = []
     for cat in list_categories():
-        df = read_category_data(cat)
-        result.append({"category": cat,
-                        "row_count": len(df) if df is not None else 0,
-                        "columns": list(df.columns) if df is not None else []})
+        _, total = read_category_data(cat, skip=0, limit=0)
+        fields = get_field_names(cat)
+        result.append({"category": cat, "document_count": total, "fields": fields})
     return {"categories": result, "total": len(result)}
 
 
-# ── Change requests ───────────────────────────────────────────────────────────
+# ── Change-request static routes ──────────────────────────────────────────────
 
-@router.get("/change-requests/all", summary="Manager: view all change requests")
+@router.get(
+    "/change-requests/all",
+    summary="Manager: view all change requests",
+)
 def get_all_change_requests(
-    status_filter: Optional[str] = Query(None, description="pending | approved | rejected"),
+    status_filter: Optional[str] = Query(
+        None, description="Filter by status: pending | approved | rejected"
+    ),
     current_user: dict = Depends(require_roles("manager")),
 ):
-    q = {}
+    q: dict = {}
     if status_filter:
         q["status"] = status_filter
-    return [_fmt_cr(r) for r in get_data_db().change_requests.find(q).sort("created_at", -1)]
+    rows = get_data_db().change_requests.find(q).sort("created_at", -1)
+    return [_fmt_cr(r) for r in rows]
 
 
-@router.get("/change-requests/my", summary="Salesperson: view own change requests")
-def get_my_change_requests(current_user: dict = Depends(require_roles("salesperson"))):
-    return [_fmt_cr(r) for r in
-            get_data_db().change_requests.find({"requester_username": current_user["username"]})
-                                         .sort("created_at", -1)]
+@router.get(
+    "/change-requests/my",
+    summary="Salesperson: view own change requests",
+)
+def get_my_change_requests(
+    current_user: dict = Depends(require_roles("salesperson")),
+):
+    rows = (
+        get_data_db()
+        .change_requests.find({"requester_username": current_user["username"]})
+        .sort("created_at", -1)
+    )
+    return [_fmt_cr(r) for r in rows]
 
 
-@router.post("/change-requests/{request_id}/resolve", summary="Manager: approve or reject")
+@router.post(
+    "/change-requests/{request_id}/resolve",
+    summary="Manager: approve or reject a change request",
+)
 def resolve_change_request(
     request_id: str,
     body: ResolveDecision,
     current_user: dict = Depends(require_roles("manager")),
 ):
     if body.decision not in ("approved", "rejected"):
-        raise HTTPException(status_code=400, detail="decision must be 'approved' or 'rejected'.")
+        raise HTTPException(status_code=400,
+                            detail="decision must be 'approved' or 'rejected'.")
 
     db = get_data_db()
     try:
@@ -110,173 +153,282 @@ def resolve_change_request(
     if not cr:
         raise HTTPException(status_code=404, detail="Change request not found.")
     if cr["status"] != "pending":
-        raise HTTPException(status_code=409, detail=f"Request already '{cr['status']}'.")
+        raise HTTPException(status_code=409,
+                            detail=f"Request already '{cr['status']}'.")
 
     action_result = None
     if body.decision == "approved":
         try:
             if cr["action"] == "delete":
-                action_result = delete_row(cr["category"], cr["row_id"])
+                action_result = delete_document(cr["category"], cr["doc_id"])
             elif cr["action"] == "update":
-                action_result = update_row(cr["category"], cr["row_id"], cr.get("new_data", {}))
-        except (FileNotFoundError, IndexError, KeyError) as exc:
+                action_result = update_document(
+                    cr["category"], cr["doc_id"], cr.get("new_data", {})
+                )
+        except (ValueError, KeyError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    db.change_requests.update_one({"_id": oid}, {"$set": {
-        "status": body.decision,
-        "resolved_at": datetime.utcnow(),
-        "resolved_by": current_user["username"],
-    }})
-    return {"message": f"Request #{request_id} {body.decision}.",
-            "action_performed": cr["action"] if body.decision == "approved" else None,
-            "result": action_result, "resolved_by": current_user["username"]}
+    db.change_requests.update_one(
+        {"_id": oid},
+        {"$set": {
+            "status":      body.decision,
+            "resolved_at": datetime.utcnow(),
+            "resolved_by": current_user["username"],
+        }},
+    )
+    return {
+        "message":          f"Request #{request_id} {body.decision}.",
+        "action_performed": cr["action"] if body.decision == "approved" else None,
+        "result":           action_result,
+        "resolved_by":      current_user["username"],
+    }
 
 
 # ── Upload ────────────────────────────────────────────────────────────────────
 
-@router.post("/upload", summary="Upload CSV/Excel to a category")
+@router.post("/upload", summary="Upload CSV or Excel — data stored in MongoDB")
 async def upload_file(
-    category: str = Form(...),
+    category:        str           = Form(...),
     custom_category: Optional[str] = Form(None),
-    file: UploadFile = File(...),
-    current_user: dict = Depends(require_roles("manager", "salesperson")),
+    file:            UploadFile    = File(...),
+    current_user:    dict          = Depends(require_roles("manager", "salesperson")),
 ):
     if category.strip().lower() == "others":
         if not custom_category or not custom_category.strip():
-            raise HTTPException(status_code=400,
-                                detail="'custom_category' required when category='others'.")
+            raise HTTPException(
+                status_code=400,
+                detail="'custom_category' is required when category='others'.",
+            )
         final_category = custom_category.strip().lower().replace(" ", "_")
     else:
         final_category = category.strip().lower()
 
-    ext = os.path.splitext(file.filename or "")[1].lower()
-    if ext not in {".csv", ".xlsx", ".xls"}:
-        raise HTTPException(status_code=400, detail=f"Unsupported type '{ext}'.")
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower()
+    if ext not in {"csv", "xlsx", "xls"}:
+        raise HTTPException(status_code=400,
+                            detail=f"Unsupported file type '.{ext}'.")
 
     content = await file.read()
     if not content:
-        raise HTTPException(status_code=400, detail="File is empty.")
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     try:
-        result = upload_data(content, file.filename or f"upload{ext}",
-                             final_category, current_user["username"], current_user["role"])
+        result = upload_data(
+            content, file.filename or f"upload.{ext}",
+            final_category,
+            current_user["username"],
+            current_user["role"],
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Upload failed: {exc}")
 
-    return {"message": "Uploaded successfully.", **result,
-            "uploaded_by": current_user["username"], "role": current_user["role"]}
+    return {
+        "message":     "Uploaded successfully — data saved to MongoDB.",
+        **result,
+        "uploaded_by": current_user["username"],
+        "role":        current_user["role"],
+    }
 
 
 # ── Submit change request ─────────────────────────────────────────────────────
 
-@router.post("/change-request", summary="Salesperson: request update/delete from manager")
+@router.post(
+    "/change-request",
+    summary="Salesperson: request an update or delete from a manager",
+)
 def submit_change_request(
-    body: ChangeRequestCreate,
+    body:         ChangeRequestCreate,
     current_user: dict = Depends(require_roles("salesperson")),
 ):
     if body.action not in ("delete", "update"):
-        raise HTTPException(status_code=400, detail="action must be 'delete' or 'update'.")
-    if body.action == "update" and not body.new_data:
-        raise HTTPException(status_code=400, detail="'new_data' required for update.")
-    if not category_exists(body.category):
-        raise HTTPException(status_code=404, detail=f"Category '{body.category}' not found.")
-
-    df = read_category_data(body.category)
-    if df is not None and (body.row_id < 0 or body.row_id >= len(df)):
         raise HTTPException(status_code=400,
-                            detail=f"row_id {body.row_id} out of range (0–{len(df)-1}).")
+                            detail="action must be 'delete' or 'update'.")
+    if body.action == "update" and not body.new_data:
+        raise HTTPException(status_code=400,
+                            detail="'new_data' is required for an update request.")
+    if not category_exists(body.category):
+        raise HTTPException(status_code=404,
+                            detail=f"Category '{body.category}' not found.")
 
-    db = get_data_db()
+    # Verify the document actually exists
+    try:
+        oid = ObjectId(body.doc_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid doc_id format.")
+
+    col = get_data_db()[body.category]
+    if not col.find_one({"_id": oid}):
+        raise HTTPException(status_code=404,
+                            detail=f"Document '{body.doc_id}' not found in '{body.category}'.")
+
     doc = {
         "requester_username": current_user["username"],
-        "category": body.category,
-        "row_id": body.row_id,
-        "action": body.action,
-        "new_data": body.new_data,
-        "reason": body.reason,
-        "status": "pending",
-        "created_at": datetime.utcnow(),
-        "resolved_at": None,
-        "resolved_by": None,
+        "category":           body.category,
+        "doc_id":             body.doc_id,
+        "action":             body.action,
+        "new_data":           body.new_data,
+        "reason":             body.reason,
+        "status":             "pending",
+        "created_at":         datetime.utcnow(),
+        "resolved_at":        None,
+        "resolved_by":        None,
     }
-    result = db.change_requests.insert_one(doc)
-    return {"message": "Change request submitted. A manager will review it.",
-            "request_id": str(result.inserted_id),
-            "category": body.category, "row_id": body.row_id,
-            "action": body.action, "status": "pending"}
+    result = get_data_db().change_requests.insert_one(doc)
+    return {
+        "message":    "Change request submitted. A manager will review it.",
+        "request_id": str(result.inserted_id),
+        "category":   body.category,
+        "doc_id":     body.doc_id,
+        "action":     body.action,
+        "status":     "pending",
+    }
 
 
-# ── Read ──────────────────────────────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
+#  CATEGORY-SCOPED ROUTES  — /{category}/...
+#  Keep  /search  and  /download  ABOVE  /{doc_id}  to avoid shadowing.
+# ══════════════════════════════════════════════════════════════════════════════
 
-@router.get("/{category}", summary="Read paginated data (all roles)")
-def get_category_data(
+@router.get(
+    "/{category}/search",
+    summary="Search documents by any field (all roles)",
+)
+def search_category(
     category: str,
-    page: int = Query(1, ge=1),
+    q:        str           = Query(..., description="Search term"),
+    field:    Optional[str] = Query(
+        None,
+        description=(
+            "Column to search in. "
+            "Omit to search across ALL text fields (e.g. Business Name, client_name)."
+        ),
+    ),
+    page:      int = Query(1,  ge=1),
     page_size: int = Query(50, ge=1, le=500),
     current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
 ):
-    df = read_category_data(category)
-    if df is None:
-        raise HTTPException(status_code=404,
-                            detail=f"Category '{category}' not found. Upload a file to create it.")
-    total = len(df)
-    start = (page - 1) * page_size
-    page_df = df.iloc[start:start + page_size]
-    return {"category": category, "total_rows": total, "page": page,
-            "page_size": page_size, "total_pages": -(-total // page_size),
-            "columns": list(df.columns), "data": page_df.to_dict(orient="records")}
+    if not category_exists(category):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Category '{category}' not found. Upload a file first.",
+        )
 
-
-# ── Update (manager only) ─────────────────────────────────────────────────────
-
-@router.put("/{category}/{row_id}", summary="Manager: update a row")
-def update_data_row(
-    category: str, row_id: int, body: RowUpdateRequest,
-    current_user: dict = Depends(require_roles("manager")),
-):
+    skip = (page - 1) * page_size
     try:
-        updated = update_row(category, row_id, body.updates)
-        return {"message": "Row updated.", "row_id": row_id, "data": updated}
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    except (IndexError, KeyError) as exc:
+        docs, total = search_data(category, q, field=field, skip=skip, limit=page_size)
+    except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-
-# ── Delete (manager only) ─────────────────────────────────────────────────────
-
-@router.delete("/{category}/{row_id}", summary="Manager: delete a row")
-def delete_data_row(
-    category: str, row_id: int,
-    current_user: dict = Depends(require_roles("manager")),
-):
-    try:
-        deleted = delete_row(category, row_id)
-        return {"message": "Row deleted.", "deleted_data": deleted}
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    except IndexError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "category":    category,
+        "query":       q,
+        "field":       field or "all text fields",
+        "total_found": total,
+        "page":        page,
+        "page_size":   page_size,
+        "total_pages": -(-total // page_size) if total else 0,
+        "data":        docs,
+    }
 
 
-# ── Download CSV ──────────────────────────────────────────────────────────────
-
-@router.get("/{category}/download", summary="Download full CSV for a category (all roles)")
+@router.get(
+    "/{category}/download",
+    summary="Download full category as CSV (all roles)",
+)
 def download_category_csv(
-    category: str,
+    category:     str,
     current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
 ):
-    path = get_category_path(category)
-    if not path.exists():
+    if not category_exists(category):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Category '{category}' not found.",
+        )
+    csv_str = get_all_as_csv(category)
+    return StreamingResponse(
+        io.StringIO(csv_str),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{category}.csv"'},
+    )
+
+
+@router.get(
+    "/{category}/fields",
+    summary="List available fields / columns in a category (all roles)",
+)
+def get_category_fields(
+    category:     str,
+    current_user: dict = Depends(get_current_user),
+):
+    if not category_exists(category):
+        raise HTTPException(status_code=404,
+                            detail=f"Category '{category}' not found.")
+    return {"category": category, "fields": get_field_names(category)}
+
+
+@router.get(
+    "/{category}",
+    summary="Read paginated documents (all roles)",
+)
+def get_category_data(
+    category:  str,
+    page:      int = Query(1,   ge=1),
+    page_size: int = Query(50,  ge=1, le=500),
+    current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
+):
+    if not category_exists(category):
         raise HTTPException(
             status_code=404,
             detail=f"Category '{category}' not found. Upload a file to create it.",
         )
-    return FileResponse(
-        path=str(path),
-        media_type="text/csv",
-        filename=f"{category}.csv",
-        headers={"Content-Disposition": f"attachment; filename={category}.csv"},
-    )
+    skip = (page - 1) * page_size
+    docs, total = read_category_data(category, skip=skip, limit=page_size)
+    fields = get_field_names(category)
+    return {
+        "category":    category,
+        "total_docs":  total,
+        "page":        page,
+        "page_size":   page_size,
+        "total_pages": -(-total // page_size),
+        "fields":      fields,
+        "data":        docs,
+    }
+
+
+@router.put(
+    "/{category}/{doc_id}",
+    summary="Manager: update a document by its ID",
+)
+def update_doc(
+    category:     str,
+    doc_id:       str,
+    body:         DocUpdateRequest,
+    current_user: dict = Depends(require_roles("manager")),
+):
+    try:
+        updated = update_document(category, doc_id, body.updates)
+        return {"message": "Document updated.", "doc_id": doc_id, "data": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.delete(
+    "/{category}/{doc_id}",
+    summary="Manager: delete a document by its ID",
+)
+def delete_doc(
+    category:     str,
+    doc_id:       str,
+    current_user: dict = Depends(require_roles("manager")),
+):
+    try:
+        deleted = delete_document(category, doc_id)
+        return {"message": "Document deleted.", "deleted_data": deleted}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))

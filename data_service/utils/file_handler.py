@@ -1,55 +1,74 @@
 """
 data_service/utils/file_handler.py
 ====================================
-All CSV / Excel read-write operations.
+All CSV / Excel read-write operations backed by MongoDB.
 
 Rules:
-  • Each category maps to  DATA_DIR/<category>.csv
-  • Upload to existing category → append rows
-  • Upload to new category      → create file
-  • Every uploaded row gets:  added_by, added_by_role, uploaded_at
-  • row_id is the 0-based integer index (re-inserted on read, not stored)
+  • Each category maps to a MongoDB collection in rbac_data_db
+  • Upload to existing category → appends documents
+  • Upload to new category      → creates collection implicitly
+  • Every uploaded document gets: added_by, added_by_role, uploaded_at
+  • Documents are identified by MongoDB _id (returned as string "id")
+  • Search by any field using regex (case-insensitive)
+  • Download converts collection → CSV in-memory (no file on disk)
 """
 import io
 import os
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
 import pandas as pd
+from bson import ObjectId
+from bson.errors import InvalidId
+from pymongo import ReturnDocument
 
-from data_service.config import DATA_DIR
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _ensure_data_dir() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+from data_service.database import get_data_db
 
 
-def get_category_path(category: str) -> Path:
+# ── Internal helpers ──────────────────────────────────────────────────────────
+
+def _col(category: str):
+    """Return the MongoDB collection for a category."""
     safe = category.lower().strip().replace(" ", "_")
-    return DATA_DIR / f"{safe}.csv"
+    return get_data_db()[safe]
+
+
+def _serialize(docs: list[dict]) -> list[dict]:
+    """Convert ObjectId → string 'id' field in-place."""
+    for d in docs:
+        d["id"] = str(d.pop("_id"))
+    return docs
+
+
+def _parse_oid(doc_id: str) -> ObjectId:
+    try:
+        return ObjectId(doc_id)
+    except (InvalidId, TypeError):
+        raise ValueError(f"Invalid document ID '{doc_id}'.")
+
+
+# ── Category helpers ──────────────────────────────────────────────────────────
+
+def list_categories() -> list[str]:
+    """List all data categories (MongoDB collections), excluding system ones."""
+    db = get_data_db()
+    return sorted([
+        name for name in db.list_collection_names()
+        if name != "change_requests" and not name.startswith("system.")
+    ])
 
 
 def category_exists(category: str) -> bool:
-    return get_category_path(category).exists()
+    return _col(category).count_documents({}) > 0
 
 
-def list_categories() -> list:
-    _ensure_data_dir()
-    return [f.stem for f in sorted(DATA_DIR.glob("*.csv"))]
-
-
-# ── Read ──────────────────────────────────────────────────────────────────────
-
-def read_category_data(category: str) -> Optional[pd.DataFrame]:
-    path = get_category_path(category)
-    if not path.exists():
-        return None
-    df = pd.read_csv(path)
-    df.insert(0, "row_id", range(len(df)))   # inject ephemeral row_id
-    return df
+def get_field_names(category: str) -> list[str]:
+    """Return column names by inspecting the first document."""
+    doc = _col(category).find_one({}, {"_id": 0,
+                                        "added_by": 0,
+                                        "added_by_role": 0,
+                                        "uploaded_at": 0})
+    return list(doc.keys()) if doc else []
 
 
 # ── Upload / Append ───────────────────────────────────────────────────────────
@@ -61,77 +80,145 @@ def upload_data(
     added_by: str,
     added_by_role: str,
 ) -> dict:
-    _ensure_data_dir()
-
+    """Parse CSV/Excel and insert rows as MongoDB documents."""
     ext = os.path.splitext(filename)[1].lower()
     if ext == ".csv":
-        df_new = pd.read_csv(io.BytesIO(file_content))
+        df = pd.read_csv(io.BytesIO(file_content))
     elif ext in (".xlsx", ".xls"):
-        df_new = pd.read_excel(io.BytesIO(file_content))
+        df = pd.read_excel(io.BytesIO(file_content))
     else:
         raise ValueError(f"Unsupported format '{ext}'. Allowed: .csv, .xlsx, .xls")
 
-    if df_new.empty:
+    if df.empty:
         raise ValueError("Uploaded file has no data rows.")
 
-    # Remove any metadata cols the upload might already contain
-    meta = {"added_by", "added_by_role", "uploaded_at", "row_id"}
-    df_new = df_new.drop(columns=[c for c in meta if c in df_new.columns])
+    # Strip any pre-existing metadata columns
+    meta = {"added_by", "added_by_role", "uploaded_at"}
+    df = df.drop(columns=[c for c in meta if c in df.columns], errors="ignore")
 
-    # Attach metadata
+    # NaN → None so MongoDB stores null cleanly
+    df = df.where(pd.notna(df), None)
+
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-    df_new["added_by"]      = added_by
-    df_new["added_by_role"] = added_by_role
-    df_new["uploaded_at"]   = now
+    records = df.to_dict(orient="records")
+    for rec in records:
+        rec["added_by"]      = added_by
+        rec["added_by_role"] = added_by_role
+        rec["uploaded_at"]   = now
 
-    path = get_category_path(category)
-    if path.exists():
-        df_existing = pd.read_csv(path)
-        df_out = pd.concat([df_existing, df_new], ignore_index=True)
-        df_out.to_csv(path, index=False)
-        return {"action": "appended", "category": category,
-                "rows_added": len(df_new), "total_rows": len(df_out)}
+    col = _col(category)
+    existing = col.count_documents({})
+    col.insert_many(records)
+
+    action = "appended" if existing > 0 else "created"
+    return {
+        "action":     action,
+        "category":   category,
+        "rows_added": len(records),
+        "total_rows": existing + len(records),
+    }
+
+
+# ── Read (paginated) ──────────────────────────────────────────────────────────
+
+def read_category_data(
+    category: str,
+    skip: int = 0,
+    limit: int = 50,
+) -> tuple[list[dict], int]:
+    """
+    Return (documents, total_count) for a category.
+    Documents include 'id' (string) instead of '_id'.
+    """
+    col = _col(category)
+    total = col.count_documents({})
+    docs  = list(col.find({}).skip(skip).limit(limit))
+    return _serialize(docs), total
+
+
+# ── Search ────────────────────────────────────────────────────────────────────
+
+def search_data(
+    category: str,
+    q: str,
+    field: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 50,
+) -> tuple[list[dict], int]:
+    """
+    Case-insensitive regex search.
+
+    • field=None  → searches every string-valued field in the collection
+    • field=<name> → searches only that field
+    """
+    col = _col(category)
+
+    if field:
+        query: dict = {field: {"$regex": q, "$options": "i"}}
     else:
-        df_new.to_csv(path, index=False)
-        return {"action": "created", "category": category,
-                "rows_added": len(df_new), "total_rows": len(df_new)}
+        # Auto-detect string fields from first document
+        sample = col.find_one({})
+        if not sample:
+            return [], 0
+        text_fields = [
+            k for k, v in sample.items()
+            if k != "_id" and isinstance(v, str)
+        ]
+        if not text_fields:
+            return [], 0
+        query = {"$or": [{f: {"$regex": q, "$options": "i"}} for f in text_fields]}
+
+    total = col.count_documents(query)
+    docs  = list(col.find(query).skip(skip).limit(limit))
+    return _serialize(docs), total
+
+
+# ── Download as CSV ───────────────────────────────────────────────────────────
+
+def get_all_as_csv(category: str) -> str:
+    """
+    Fetch every document in the collection and return a CSV string.
+    The internal 'id' column is excluded from the output to keep
+    the CSV clean and re-uploadable.
+    """
+    docs = list(_col(category).find({}))
+    if not docs:
+        return ""
+    for d in docs:
+        d.pop("_id")          # drop ObjectId before building DataFrame
+    df = pd.DataFrame(docs)
+    return df.to_csv(index=False)
 
 
 # ── Update ────────────────────────────────────────────────────────────────────
 
-def update_row(category: str, row_id: int, updates: dict) -> dict:
-    path = get_category_path(category)
-    if not path.exists():
-        raise FileNotFoundError(f"Category '{category}' does not exist.")
+def update_document(category: str, doc_id: str, updates: dict) -> dict:
+    """Update fields of a single document identified by its MongoDB _id string."""
+    protected = {"_id", "id", "added_by", "added_by_role", "uploaded_at"}
+    clean = {k: v for k, v in updates.items() if k not in protected}
+    if not clean:
+        raise ValueError("No valid fields to update (protected fields were filtered out).")
 
-    df = pd.read_csv(path)
-    if row_id < 0 or row_id >= len(df):
-        raise IndexError(f"row_id {row_id} out of range (0–{len(df)-1}).")
-
-    protected = {"added_by", "added_by_role", "uploaded_at"}
-    for col, val in updates.items():
-        if col in protected:
-            continue
-        if col not in df.columns:
-            raise KeyError(f"Column '{col}' not found in category '{category}'.")
-        df.at[row_id, col] = val
-
-    df.to_csv(path, index=False)
-    return {"row_id": row_id, **df.iloc[row_id].to_dict()}
+    col  = _col(category)
+    oid  = _parse_oid(doc_id)
+    updated = col.find_one_and_update(
+        {"_id": oid},
+        {"$set": clean},
+        return_document=ReturnDocument.AFTER,
+    )
+    if updated is None:
+        raise KeyError(f"Document '{doc_id}' not found in category '{category}'.")
+    return _serialize([updated])[0]
 
 
 # ── Delete ────────────────────────────────────────────────────────────────────
 
-def delete_row(category: str, row_id: int) -> dict:
-    path = get_category_path(category)
-    if not path.exists():
-        raise FileNotFoundError(f"Category '{category}' does not exist.")
-
-    df = pd.read_csv(path)
-    if row_id < 0 or row_id >= len(df):
-        raise IndexError(f"row_id {row_id} out of range (0–{len(df)-1}).")
-
-    deleted = {"row_id": row_id, **df.iloc[row_id].to_dict()}
-    df = df.drop(index=row_id).reset_index(drop=True)
-    df.to_csv(path, index=False)
-    return deleted
+def delete_document(category: str, doc_id: str) -> dict:
+    """Delete a single document and return it."""
+    col = _col(category)
+    oid = _parse_oid(doc_id)
+    doc = col.find_one({"_id": oid})
+    if doc is None:
+        raise KeyError(f"Document '{doc_id}' not found in category '{category}'.")
+    col.delete_one({"_id": oid})
+    return _serialize([doc])[0]

@@ -9,9 +9,9 @@ Run once before starting the services:
 """
 from datetime import datetime
 from auth_service.database import get_db, ensure_indexes
-from auth_service.security import get_password_hash
-from auth_service.config import MONGODB_AUTH_DB_NAME
-from data_service.config import DATA_DIR, VALID_ROLES, MONGODB_DATA_DB_NAME
+from auth_service.dependencies import get_password_hash          # ← fixed: was auth_service.security
+from auth_service.config import MONGODB_AUTH_DB_NAME, VALID_ROLES # ← fixed: VALID_ROLES lives here
+from data_service.config import MONGODB_DATA_DB_NAME
 
 DEFAULT_USERS = [
     {
@@ -60,8 +60,6 @@ def init():
             "created_by":      "system",
         })
         print(f"  [ok]    created '{u['username']}'  role={u['role']}")
-
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     print("\n" + "=" * 50)
     print("  Default Credentials")
