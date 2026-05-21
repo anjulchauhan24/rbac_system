@@ -1,9 +1,10 @@
 """data_service/database.py — MongoDB connections for both databases."""
+from typing import Optional
 from pymongo import MongoClient, ASCENDING
 from pymongo.database import Database
 from data_service.config import MONGODB_URL, MONGODB_AUTH_DB_NAME, MONGODB_DATA_DB_NAME
 
-_client: MongoClient | None = None
+_client: Optional[MongoClient] = None
 
 
 def _get_client() -> MongoClient:
@@ -19,7 +20,7 @@ def get_auth_db() -> Database:
 
 
 def get_data_db() -> Database:
-    """rbac_data_db — change_requests collection."""
+    """rbac_data_db — change_requests + data collections."""
     return _get_client()[MONGODB_DATA_DB_NAME]
 
 

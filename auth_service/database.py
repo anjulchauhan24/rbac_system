@@ -1,9 +1,10 @@
 """auth_service/database.py — MongoDB connection for rbac_auth_db."""
+from typing import Optional
 from pymongo import MongoClient, ASCENDING
 from pymongo.database import Database
 from auth_service.config import MONGODB_URL, MONGODB_AUTH_DB_NAME
 
-_client: MongoClient | None = None
+_client: Optional[MongoClient] = None
 
 
 def get_db() -> Database:

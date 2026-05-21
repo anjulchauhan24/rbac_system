@@ -4,14 +4,16 @@ auth_service/dependencies.py
 JWT security utilities, token management, and role-based access control.
 
 Functions:
-  verify_password()   → verify plain text password against hash
-  get_password_hash() → hash password using bcrypt
+  verify_password()     → verify plain text password against hash
+  get_password_hash()   → hash password using bcrypt
   create_access_token() → create signed JWT token
-  decode_token()      → decode and validate JWT token
-  get_current_user()  → FastAPI dependency for JWT authentication
-  require_roles()     → FastAPI dependency for role-based access control
+  decode_token()        → decode and validate JWT token
+  get_current_user()    → FastAPI dependency for JWT authentication
+  require_roles()       → FastAPI dependency for role-based access control
 """
 from datetime import datetime, timedelta
+from typing import Optional
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
@@ -37,7 +39,7 @@ def get_password_hash(password: str) -> str:
 
 # ── JWT Token Management ──────────────────────────────────────────────────────
 
-def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """Create signed JWT access token with optional expiration override."""
     payload = data.copy()
     payload["exp"] = datetime.utcnow() + (
@@ -82,7 +84,7 @@ def get_current_user(
 def require_roles(*roles: str):
     """
     Role-based access control dependency factory.
-    
+
     Usage:
         @router.get("/endpoint")
         def endpoint(user = Depends(require_roles("manager", "hr"))):

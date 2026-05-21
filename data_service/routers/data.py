@@ -79,10 +79,10 @@ def _fmt_cr(r: dict) -> dict:
 def get_categories(current_user: dict = Depends(get_current_user)):
     existing = list_categories()
     return {
-        "predefined":    PREDEFINED_CATEGORIES,
-        "existing":      existing,
-        "all":           sorted(set(PREDEFINED_CATEGORIES + existing)),
-        "note":          "Use category='others' + custom_category=<name> for a new category.",
+        "predefined": PREDEFINED_CATEGORIES,
+        "existing":   existing,
+        "all":        sorted(set(PREDEFINED_CATEGORIES + existing)),
+        "note":       "Use category='others' + custom_category=<name> for a new category.",
     }
 
 
@@ -90,7 +90,8 @@ def get_categories(current_user: dict = Depends(get_current_user)):
 def list_all_categories(current_user: dict = Depends(get_current_user)):
     result = []
     for cat in list_categories():
-        _, total = read_category_data(cat, skip=0, limit=0)
+        # ← fixed: direct count_documents — never loads docs just to count
+        total  = get_data_db()[cat].count_documents({})
         fields = get_field_names(cat)
         result.append({"category": cat, "document_count": total, "fields": fields})
     return {"categories": result, "total": len(result)}
@@ -248,7 +249,11 @@ def submit_change_request(
     if body.action == "update" and not body.new_data:
         raise HTTPException(status_code=400,
                             detail="'new_data' is required for an update request.")
-    if not category_exists(body.category):
+
+    # ← fixed: normalize category the same way upload does
+    normalized_category = body.category.strip().lower().replace(" ", "_")
+
+    if not category_exists(normalized_category):
         raise HTTPException(status_code=404,
                             detail=f"Category '{body.category}' not found.")
 
@@ -258,14 +263,17 @@ def submit_change_request(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid doc_id format.")
 
-    col = get_data_db()[body.category]
+    # ← fixed: use normalized_category so it matches the actual collection name
+    col = get_data_db()[normalized_category]
     if not col.find_one({"_id": oid}):
-        raise HTTPException(status_code=404,
-                            detail=f"Document '{body.doc_id}' not found in '{body.category}'.")
+        raise HTTPException(
+            status_code=404,
+            detail=f"Document '{body.doc_id}' not found in '{normalized_category}'.",
+        )
 
     doc = {
         "requester_username": current_user["username"],
-        "category":           body.category,
+        "category":           normalized_category,   # ← store normalized name
         "doc_id":             body.doc_id,
         "action":             body.action,
         "new_data":           body.new_data,
@@ -279,7 +287,7 @@ def submit_change_request(
     return {
         "message":    "Change request submitted. A manager will review it.",
         "request_id": str(result.inserted_id),
-        "category":   body.category,
+        "category":   normalized_category,
         "doc_id":     body.doc_id,
         "action":     body.action,
         "status":     "pending",
@@ -296,9 +304,9 @@ def submit_change_request(
     summary="Search documents by any field (all roles)",
 )
 def search_category(
-    category: str,
-    q:        str           = Query(..., description="Search term"),
-    field:    Optional[str] = Query(
+    category:  str,
+    q:         str           = Query(..., description="Search term"),
+    field:     Optional[str] = Query(
         None,
         description=(
             "Column to search in. "
@@ -374,8 +382,8 @@ def get_category_fields(
 )
 def get_category_data(
     category:  str,
-    page:      int = Query(1,   ge=1),
-    page_size: int = Query(50,  ge=1, le=500),
+    page:      int = Query(1,  ge=1),
+    page_size: int = Query(50, ge=1, le=500),
     current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
 ):
     if not category_exists(category):

@@ -1,10 +1,12 @@
 """
-Auth Router – /AUTH/*
+Auth Router – /auth/*
 ======================
 
 Core authentication endpoints (login, verify, get current user).
 """
 from datetime import timedelta
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException, status, Query
 from jose import JWTError
 
@@ -13,12 +15,12 @@ from auth_service.dependencies import verify_password, create_access_token, deco
 from auth_service.config import ACCESS_TOKEN_EXPIRE_MINUTES
 from auth_service.schemas import LoginRequest, TokenResponse, VerifyResponse, UserInfo
 
-router = APIRouter(prefix="/AUTH", tags=["default"])
+router = APIRouter(prefix="/auth", tags=["Authentication"])   # ← fixed: was /AUTH
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
 
-def _find_user(username: str) -> dict | None:
+def _find_user(username: str) -> Optional[dict]:             # ← fixed: was dict | None
     return get_db().users.find_one({"username": username})
 
 

@@ -15,7 +15,7 @@ Rules:
 import io
 import os
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List, Tuple          # ← fixed: use typing module for 3.8 compat
 
 import pandas as pd
 from bson import ObjectId
@@ -33,7 +33,7 @@ def _col(category: str):
     return get_data_db()[safe]
 
 
-def _serialize(docs: list[dict]) -> list[dict]:
+def _serialize(docs: List[dict]) -> List[dict]:   # ← fixed: List[dict] not list[dict]
     """Convert ObjectId → string 'id' field in-place."""
     for d in docs:
         d["id"] = str(d.pop("_id"))
@@ -49,7 +49,7 @@ def _parse_oid(doc_id: str) -> ObjectId:
 
 # ── Category helpers ──────────────────────────────────────────────────────────
 
-def list_categories() -> list[str]:
+def list_categories() -> List[str]:               # ← fixed: List[str] not list[str]
     """List all data categories (MongoDB collections), excluding system ones."""
     db = get_data_db()
     return sorted([
@@ -62,7 +62,7 @@ def category_exists(category: str) -> bool:
     return _col(category).count_documents({}) > 0
 
 
-def get_field_names(category: str) -> list[str]:
+def get_field_names(category: str) -> List[str]:  # ← fixed: List[str] not list[str]
     """Return column names by inspecting the first document."""
     doc = _col(category).find_one({}, {"_id": 0,
                                         "added_by": 0,
@@ -125,7 +125,7 @@ def read_category_data(
     category: str,
     skip: int = 0,
     limit: int = 50,
-) -> tuple[list[dict], int]:
+) -> Tuple[List[dict], int]:                      # ← fixed: Tuple[List[...]] not tuple[list[...]]
     """
     Return (documents, total_count) for a category.
     Documents include 'id' (string) instead of '_id'.
@@ -144,11 +144,11 @@ def search_data(
     field: Optional[str] = None,
     skip: int = 0,
     limit: int = 50,
-) -> tuple[list[dict], int]:
+) -> Tuple[List[dict], int]:                      # ← fixed: Tuple[List[...]] not tuple[list[...]]
     """
     Case-insensitive regex search.
 
-    • field=None  → searches every string-valued field in the collection
+    • field=None   → searches every string-valued field in the collection
     • field=<name> → searches only that field
     """
     col = _col(category)
@@ -178,14 +178,13 @@ def search_data(
 def get_all_as_csv(category: str) -> str:
     """
     Fetch every document in the collection and return a CSV string.
-    The internal 'id' column is excluded from the output to keep
-    the CSV clean and re-uploadable.
+    The '_id' column is dropped so the CSV is clean and re-uploadable.
     """
     docs = list(_col(category).find({}))
     if not docs:
         return ""
     for d in docs:
-        d.pop("_id")          # drop ObjectId before building DataFrame
+        d.pop("_id")
     df = pd.DataFrame(docs)
     return df.to_csv(index=False)
 
@@ -199,8 +198,8 @@ def update_document(category: str, doc_id: str, updates: dict) -> dict:
     if not clean:
         raise ValueError("No valid fields to update (protected fields were filtered out).")
 
-    col  = _col(category)
-    oid  = _parse_oid(doc_id)
+    col     = _col(category)
+    oid     = _parse_oid(doc_id)
     updated = col.find_one_and_update(
         {"_id": oid},
         {"$set": clean},
