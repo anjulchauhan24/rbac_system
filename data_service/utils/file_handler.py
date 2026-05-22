@@ -34,9 +34,13 @@ def _col(category: str):
 
 
 def _serialize(docs: List[dict]) -> List[dict]:   # ← fixed: List[dict] not list[dict]
-    """Convert ObjectId → string 'id' field in-place."""
+    """Convert ObjectId → string 'id', and scrub NaN floats → None for JSON safety."""
     for d in docs:
         d["id"] = str(d.pop("_id"))
+        # float('nan') is not valid JSON — replace with None
+        for k, v in list(d.items()):
+            if isinstance(v, float) and v != v:   # NaN is the only float where v != v
+                d[k] = None
     return docs
 
 
@@ -96,12 +100,16 @@ def upload_data(
     meta = {"added_by", "added_by_role", "uploaded_at"}
     df = df.drop(columns=[c for c in meta if c in df.columns], errors="ignore")
 
-    # NaN → None so MongoDB stores null cleanly
-    df = df.where(pd.notna(df), None)
-
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     records = df.to_dict(orient="records")
+
+    # NaN → None at the dict level.
+    # df.where() cannot replace NaN in float-typed columns (pandas keeps NaN as the
+    # sentinel for missing floats), so we must clean after to_dict() instead.
     for rec in records:
+        for k, v in list(rec.items()):
+            if isinstance(v, float) and v != v:   # NaN is the only float where v != v
+                rec[k] = None
         rec["added_by"]      = added_by
         rec["added_by_role"] = added_by_role
         rec["uploaded_at"]   = now
