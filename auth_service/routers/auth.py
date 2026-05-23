@@ -19,13 +19,31 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])   # ← fixed: was /
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
+"""
 
+Args
+
+"""
 def _find_user(username: str) -> Optional[dict]:             # ← fixed: was dict | None
     return get_db().users.find_one({"username": username})
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
+"""
+API endpoint for login request and JWT tokens
 
+Args:
+    username (str): username to login to JWT
+    password (str): password to login to JWT
+
+Returns:
+    str: jwt token  
+    
+Raises:
+    HttpException (401) : Invalid username or password.
+    HTTPException (403) : User not found or inactive. 
+
+"""
 @router.post("/login", response_model=TokenResponse, summary="Login and get JWT")
 def login(credentials: LoginRequest):
     """Authenticate user with credentials and return JWT token."""
