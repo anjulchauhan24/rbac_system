@@ -221,7 +221,17 @@ def update_document(category: str, doc_id: str, updates: dict) -> dict:
 # ── Delete ────────────────────────────────────────────────────────────────────
 
 def delete_document(category: str, doc_id: str) -> dict:
-    """Delete a single document and return it."""
+    """Delete a single document and return it.
+
+    Args:
+        category (str): The category to delete
+        doc_id (str): The document to delete
+
+    Returns:
+        serialized deleted document
+
+    Raises:
+        KeyError: If document does not exist in category"""
     col = _col(category)
     oid = _parse_oid(doc_id)
     doc = col.find_one({"_id": oid})

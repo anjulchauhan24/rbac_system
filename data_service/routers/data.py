@@ -433,6 +433,21 @@ def delete_doc(
     doc_id:       str,
     current_user: dict = Depends(require_roles("manager")),
 ):
+    """
+    API endpoint to Delete a document by its ID
+
+    Args:
+        category (str): Category name
+        doc_id (str): Document ID
+        current_user (dict): Current user must be manager
+
+    Returns:
+        dict: message and  document with delete data
+
+    Raises:
+        HTTPException (400): Invalid values of doc_id or category
+        HTTPException (404): Document not found
+    """
     try:
         deleted = delete_document(category, doc_id)
         return {"message": "Document deleted.", "deleted_data": deleted}
