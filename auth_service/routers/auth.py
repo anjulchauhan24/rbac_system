@@ -19,12 +19,17 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])   # ← fixed: was /
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
-"""
 
-Args
-
-"""
 def _find_user(username: str) -> Optional[dict]:             # ← fixed: was dict | None
+    """
+    Helper function to find a user by username.
+
+    Args:
+        username (str): The username to search for in the database
+
+    Returns:
+        dict | None: The user document if found, otherwise None
+    """
     return get_db().users.find_one({"username": username})
 
 
@@ -44,7 +49,8 @@ def login(credentials: LoginRequest):
         
     Raises:
         HttpException (401) : Invalid username or password.
-        HTTPException (403) : User not found or inactive. """
+        HTTPException (403) : User not found or inactive.
+    """
     
     user = _find_user(credentials.username)
 
@@ -77,11 +83,14 @@ def login(credentials: LoginRequest):
 def verify_token(token: str = Query(..., description="The JWT to verify")):
     """
     API endpoint to verify a JWT token and return user info if valid.
+
     Args:
         token (str): The JWT token to verify
+
     Returns:
         VerifyResponse(Object) validity(bool): if TRUE
         returns : username(str), user_id(str), role(str))
+
     Raises:
         HTTPException(401): wrong username or password
         HTTPException(401): If token is invalid, expired, or user not found/inactive
@@ -108,10 +117,13 @@ def verify_token(token: str = Query(..., description="The JWT to verify")):
 def get_me(token: str = Query(..., description="The JWT")):
     """
     API endpoint to get current user info from a valid JWT token.
+
     Args:
         token (str): The JWT token to decode and get user information
+
     Returns:
         UserInfo(Object): id(str), username(str), email(str), role(str), is_active(bool), created_by(str)
+        
     Raises:
         HTTPException(404): If user is not found
         HTTPException(401): If token is invalid or expired

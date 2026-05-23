@@ -8,6 +8,18 @@ _client: Optional[MongoClient] = None
 
 
 def get_db() -> Database:
+    """
+    Get the MongoDB database. Build connection.
+
+    Args:
+        None
+
+    Returns:
+        Database: The MongoDB database instance for rbac_auth_db.
+
+    Raises:
+        Exception: If there is an error connecting to the database.
+    """
     global _client
     if _client is None:
         _client = MongoClient(MONGODB_URL)
@@ -15,6 +27,18 @@ def get_db() -> Database:
 
 
 def ensure_indexes() -> None:
+    """
+    Ensure that the necessary indexes exist on the users collection.
+
+    Args:
+        None
+
+    Returns:
+        None
+        
+    Raises:
+        Exception: If there is an error creating indexes.
+    """
     db = get_db()
     for idx in ("username_1", "email_1"):
         try:

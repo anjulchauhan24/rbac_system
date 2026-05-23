@@ -31,7 +31,7 @@ router = APIRouter(prefix="/users", tags=["User Management"])
 
 class CreateUserRequest(BaseModel):
     """
-    To create a new user account.
+    To create a new user account(Role - HR).
 
     Args:
         username (str): The username for the new user.
@@ -53,13 +53,42 @@ class CreateUserRequest(BaseModel):
 
 
 class UpdateUserRequest(BaseModel):
+    """
+    To update an existing user's email, password, or role.
+
+    Args:
+        email (str, optional): The new email for the user.
+        password (str, optional): The new password for the user.
+        role (str, optional): The new role for the user.
+
+    Returns:
+        dict: A dictionary containing the details of the updated user.
+
+    Raises:
+        HTTPException (400): If the role is invalid.
+        HTTPException (409): If the new email is already in use by another user.
+        HTTPException (404): If the user to update does not exist.
+    """
     email:    Optional[str] = None
     password: Optional[str] = None
     role:     Optional[str] = None
 
 
 def _fmt(u: dict) -> dict:
-    """Format user document for API response."""
+    """
+    Formating to json serializable dict for user document. Converts ObjectId to string.
+
+    Args:
+        u (dict): The user document from the database.
+
+    Returns:
+        dict: A formatted dictionary with string ID and user details.
+        Id, username, email, role, is_active, created_by, created_at
+
+    Raises:
+        KeyError: If the user document is missing required fields.
+
+    """
     return {
         "id":         str(u["_id"]),
         "username":   u["username"],
@@ -72,7 +101,18 @@ def _fmt(u: dict) -> dict:
 
 
 def _oid(user_id: str) -> ObjectId:
-    """Convert string to ObjectId or raise 400 error."""
+    """
+    Convert a user ID string to a MongoDB ObjectId, with error handling.
+
+    Args:
+        user_id (str): The user ID as a string.
+
+    Returns:
+        ObjectId: The corresponding ObjectId for the user ID.
+
+    Raises:
+        HTTPException(400): If the user ID format is invalid and cannot be converted to ObjectId.
+    """
     try:
         return ObjectId(user_id)
     except Exception:
@@ -80,7 +120,18 @@ def _oid(user_id: str) -> ObjectId:
 
 
 def _validate_role(role: str) -> None:
-    """Validate role is in VALID_ROLES."""
+    """
+    Validate that the provided role is one of the allowed roles.
+
+    Args:
+        role (str): The role to validate.
+
+    Returns:
+        None.
+
+    Raises:
+        HTTPException(400): If the role is not valid.
+    """
     if role not in VALID_ROLES:
         raise HTTPException(
             status_code=400,
@@ -95,7 +146,19 @@ def create_user(
     body: CreateUserRequest,
     current_user: dict = Depends(require_roles("hr")),
 ):
-    """Create a new user account. Only HR can perform this action."""
+    """
+    Create a new user account. Only HR can perform this action.
+
+    Args:
+        Doc: username(str), email(str), password(str), role(str), is_active(bool, default True).
+
+    Returns:
+        dict: A dictionary containing the details of the created user.(json serializable dict).
+
+    Raises:
+        HTTPException(400): If the role is invalid.
+        HTTPException(409): If the username or email is already taken.
+    """
     db = get_db()
     
     # Validate role
@@ -120,7 +183,7 @@ def create_user(
         "hashed_password": get_password_hash(body.password),
         "role":            body.role,
         "is_active":       True,
-        "created_at":      datetime.utcnow(),
+        "created_at":      datetime.now(),
         "created_by":      current_user["username"],
     }
     result = db.users.insert_one(doc)
@@ -130,7 +193,18 @@ def create_user(
 
 @router.get("/", summary="HR / Manager: list all users")
 def list_users(current_user: dict = Depends(require_roles("hr", "manager"))):
-    """List all users. HR and Manager roles can access this."""
+    """
+    List all users. HR and Manager roles can access this.
+
+    Args:
+        None.
+
+    Returns:
+        List[dict]: A list of dictionaries, each containing the details of a user.
+
+    Raises:
+        None.
+    """
     return [_fmt(u) for u in get_db().users.find().sort("username", 1)]
 
 
@@ -139,7 +213,18 @@ def get_user(
     user_id: str,
     current_user: dict = Depends(require_roles("hr", "manager")),
 ):
-    """Get details of a specific user. HR and Manager roles can access this."""
+    """
+    Get details of a single user by ID. HR and Manager roles can access this.
+
+    Args:
+        user_id (str): The ID of the user to retrieve.
+
+    Returns:
+        dict: A dictionary containing the details of the requested user.
+
+    Raises:
+        HTTPException(404): If the user is not found.
+    """
     u = get_db().users.find_one({"_id": _oid(user_id)})
     if not u:
         raise HTTPException(status_code=404, detail=f"User '{user_id}' not found.")
@@ -151,7 +236,19 @@ def toggle_active(
     user_id: str,
     current_user: dict = Depends(require_roles("hr")),
 ):
-    """Toggle user active status. Only HR can perform this action."""
+    """
+    Toggle a user's active status. Only HR can perform this action.
+
+    Args:
+        user_id (str): The ID of the user to toggle active status for.
+
+    Returns:
+        dict: A message about the new status, the user ID, and the new active status.
+
+    Raises:
+        HTTPException(404): If the user is not found.
+        HTTPException(400): If the user tries to deactivate their own account.
+    """
     db = get_db()
     
     # Prevent self-deactivation
@@ -185,7 +282,21 @@ def update_user(
     body: UpdateUserRequest,
     current_user: dict = Depends(require_roles("hr")),
 ):
-    """Update user email, password, or role. Only HR can perform this action."""
+    """
+    Update user email, password, or role. Only HR can perform this action.
+
+    Args:
+        user_id (str): The ID of the user to update.
+        body (UpdateUserRequest): The fields to update (email, password, role).
+
+    Returns:
+        dict: A dictionary containing the details of the updated user. email(str), password(str), role(str).
+
+    Raises:
+        HTTPException(404): If the user is not found.
+        HTTPException(409): If the email is already in use.
+        HTTPException(400): If the role is invalid.
+    """
     db  = get_db()
     oid = _oid(user_id)
     u   = db.users.find_one({"_id": oid})

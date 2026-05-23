@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from auth_service.database import get_db, ensure_indexes
 from auth_service.routers.auth import router as auth_router
 from auth_service.routers.users import router as users_router
+from contextlib import asynccontextmanager
 
 app = FastAPI(
     title="RBAC – Auth Service",
@@ -39,3 +40,6 @@ app.include_router(users_router)
 def health():
     """Service health check endpoint."""
     return {"status": "ok", "service": "auth"}
+
+
+
