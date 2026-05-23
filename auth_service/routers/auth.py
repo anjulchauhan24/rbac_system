@@ -29,24 +29,23 @@ def _find_user(username: str) -> Optional[dict]:             # ← fixed: was di
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
-"""
-API endpoint for login request and JWT tokens
 
-Args:
-    username (str): username to login to JWT
-    password (str): password to login to JWT
-
-Returns:
-    str: jwt token  
-    
-Raises:
-    HttpException (401) : Invalid username or password.
-    HTTPException (403) : User not found or inactive. 
-
-"""
 @router.post("/login", response_model=TokenResponse, summary="Login and get JWT")
 def login(credentials: LoginRequest):
-    """Authenticate user with credentials and return JWT token."""
+    """
+    API endpoint for login request and JWT tokens
+
+    Args:
+        username (str): username to login to JWT
+        password (str): password to login to JWT
+
+    Returns:
+        str: jwt token  
+        
+    Raises:
+        HttpException (401) : Invalid username or password.
+        HTTPException (403) : User not found or inactive. """
+    
     user = _find_user(credentials.username)
 
     if not user or not verify_password(credentials.password, user["hashed_password"]):
@@ -76,7 +75,17 @@ def login(credentials: LoginRequest):
 
 @router.get("/verify", response_model=VerifyResponse, summary="Verify a JWT")
 def verify_token(token: str = Query(..., description="The JWT to verify")):
-    """Verify JWT token validity and return token claims."""
+    """
+    API endpoint to verify a JWT token and return user info if valid.
+    Args:
+        token (str): The JWT token to verify
+    Returns:
+        VerifyResponse(Object) validity(bool): if TRUE
+        returns : username(str), user_id(str), role(str))
+    Raises:
+        HTTPException(401): wrong username or password
+        HTTPException(401): If token is invalid, expired, or user not found/inactive
+    """
     try:
         payload = decode_token(token)
         username = payload.get("sub", "")
@@ -97,7 +106,16 @@ def verify_token(token: str = Query(..., description="The JWT to verify")):
 
 @router.get("/me", response_model=UserInfo, summary="Get current user info")
 def get_me(token: str = Query(..., description="The JWT")):
-    """Get current authenticated user information from JWT token."""
+    """
+    API endpoint to get current user info from a valid JWT token.
+    Args:
+        token (str): The JWT token to decode and get user information
+    Returns:
+        UserInfo(Object): id(str), username(str), email(str), role(str), is_active(bool), created_by(str)
+    Raises:
+        HTTPException(404): If user is not found
+        HTTPException(401): If token is invalid or expired
+    """
     try:
         payload = decode_token(token)
         user = _find_user(payload.get("sub", ""))

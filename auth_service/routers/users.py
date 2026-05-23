@@ -30,6 +30,22 @@ router = APIRouter(prefix="/users", tags=["User Management"])
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 class CreateUserRequest(BaseModel):
+    """
+    To create a new user account.
+
+    Args:
+        username (str): The username for the new user.
+        email (str): The email for the new user.
+        password (str): The password for the new user.
+        role (str): The role for the new user.
+
+    Returns:
+        dict: A dictionary containing the details of the created user.
+
+    Raises:
+        HTTPException (400): If the role is invalid.
+        HTTPException (409): If the username or email is already taken.
+    """
     username: str
     email:    str
     password: str
