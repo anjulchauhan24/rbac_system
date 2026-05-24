@@ -200,6 +200,18 @@ def get_all_change_requests(
 def get_my_change_requests(
     current_user: dict = Depends(require_roles("salesperson")),
 ):
+    """
+    list of all change request by current user
+
+    Args:
+
+
+    Returns:
+        list: A list of formatted change request objects belonging to the current user.
+
+    Raises:
+        None.
+    """
     rows = (
         get_data_db()
         .change_requests.find({"requester_username": current_user["username"]})
@@ -212,11 +224,25 @@ def get_my_change_requests(
     "/change-requests/{request_id}/resolve",
     summary="Manager: approve or reject a change request",
 )
+
 def resolve_change_request(
     request_id: str,
     body: ResolveDecision,
     current_user: dict = Depends(require_roles("manager")),
 ):
+    """
+    API endpoint to approve or reject a change request.
+    Args:
+        request_id (str): Change request ID.
+        current_user (dict): The currently authenticated user, must have manager role.
+
+    Returns:
+        change_request (dict): Change request object.
+
+    Raises:
+        HTTPException (400): Invalid request ID.
+           
+    """
     if body.decision not in ("approved", "rejected"):
         raise HTTPException(status_code=400,
                             detail="decision must be 'approved' or 'rejected'.")
