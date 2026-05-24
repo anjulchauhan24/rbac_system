@@ -15,11 +15,18 @@ Endpoints:
   /data/change-requests/all   → view all change requests (manager)
   /data/change-requests/{id}/resolve → resolve request (manager)
 """
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from data_service.database import ensure_indexes
 from data_service.routers.data import router as data_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_indexes()
+    yield
 
 app = FastAPI(
     title="RBAC – Data Service",
@@ -33,6 +40,7 @@ app = FastAPI(
         "All endpoints require `Authorization: Bearer <JWT>`."
     ),
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -42,11 +50,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-def startup():
-    ensure_indexes()
 
 
 app.include_router(data_router)

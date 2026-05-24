@@ -11,10 +11,17 @@ from auth_service.routers.auth import router as auth_router
 from auth_service.routers.users import router as users_router
 from contextlib import asynccontextmanager
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_indexes()
+    yield
+
 app = FastAPI(
     title="RBAC – Auth Service",
     description="Issues and verifies JWTs for the RBAC system.",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -24,11 +31,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-def startup():
-    ensure_indexes()
 
 
 # Include routers: AUTH first (default), then User Management

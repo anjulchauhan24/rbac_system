@@ -38,10 +38,38 @@ router = APIRouter(prefix="/data", tags=["Data Management"])
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 class DocUpdateRequest(BaseModel):
+    """
+    To update a document. The 'updates' field should contain the fields to update with their new values.
+
+    Args:
+        updates (dict): A dictionary containing the fields to update and their new values.
+
+    Returns:
+        DocUpdateRequest: An instance of the DocUpdateRequest class containing the updates.
+
+    Raises:
+        HTTPException: If the updates field is not provided or is not a dictionary.
+    """
     updates: dict
 
 
 class ChangeRequestCreate(BaseModel):
+    """
+    To create a change request. This is used when a salesperson wants to request an update or deletion of a document(database).
+
+    Args:
+        category (str): The category of the document to be changed.
+        doc_id (str): The ID of the document to be changed.
+        action (str): The type of change requested, either "update" or "delete".
+        reason (str): The reason for the change request.
+        new_data (Optional[dict]): The new data for the document if the action is "update". This field is required for update actions.
+
+    Returns:
+        ChangeRequestCreate: An instance of the ChangeRequestCreate class containing the change request details.
+
+    Raises:
+        HTTPException: If the action is not "update" or "delete", or if new_data is not provided for an update action.
+    """
     category: str
     doc_id:   str          # MongoDB _id string (get it from /data/{category} or search)
     action:   str          # "update" | "delete"
@@ -50,6 +78,18 @@ class ChangeRequestCreate(BaseModel):
 
 
 class ResolveDecision(BaseModel):
+    """
+    To resolve a change request. This is used when a manager wants to approve or reject a change request.
+
+    Args:
+        decision (str): The decision for the change request, either "approved" or "rejected".
+
+    Returns:
+        ResolveDecision: An instance of the ResolveDecision class containing the decision for the change request.
+
+    Raises:
+        HTTPException: If the decision is not "approved" or "rejected".
+    """
     decision: str          # "approved" | "rejected"
 
 
@@ -77,6 +117,18 @@ def _fmt_cr(r: dict) -> dict:
 
 @router.get("/categories", summary="List predefined + existing categories")
 def get_categories(current_user: dict = Depends(get_current_user)):
+    """
+    API endpoint to list predefined and existing categories.
+
+    Args:
+        current_user (dict): The currently authenticated user. HR can not see it.
+
+    Returns:
+        List of predefined categories, existing categories in the database, and a combined list of all categories.
+
+    Raises:
+        None.
+    """
     existing = list_categories()
     return {
         "predefined": PREDEFINED_CATEGORIES,
@@ -88,6 +140,18 @@ def get_categories(current_user: dict = Depends(get_current_user)):
 
 @router.get("/", summary="All categories with document counts")
 def list_all_categories(current_user: dict = Depends(get_current_user)):
+    """
+    API endpoint to list all categories with document counts.
+
+    Args:
+        current_user (dict): The currently authenticated user. HR can not see it.
+
+    Returns:
+        A list of all categories with their document(rows) counts and fields.
+
+    Raises:
+        None.
+    """
     result = []
     for cat in list_categories():
         # ← fixed: direct count_documents — never loads docs just to count
@@ -109,6 +173,19 @@ def get_all_change_requests(
     ),
     current_user: dict = Depends(require_roles("manager")),
 ):
+    """
+    API endpoint to get all change requests with optional status filtering.
+    
+    Args:
+        status_filter (Optional[str]): Filter change requests by status (pending, approved, rejected).
+        current_user (dict): The currently authenticated user, must have manager role.
+
+    Returns:
+        A list of change requests matching the filter criteria, sorted by creation date (newest first).
+        
+    Raises:
+        None.
+    """
     q: dict = {}
     if status_filter:
         q["status"] = status_filter

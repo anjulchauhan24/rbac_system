@@ -15,7 +15,18 @@ def _get_client() -> MongoClient:
 
 
 def get_auth_db() -> Database:
-    """rbac_auth_db — users collection."""
+    """
+    auth_db — users + groups collections.
+        
+    Args:
+        None
+
+    Returns:
+        Database: MongoDB database object for the auth database.
+
+    Raises:
+        pymongo.errors.ConnectionError: If the connection to MongoDB fails.
+    """
     return _get_client()[MONGODB_AUTH_DB_NAME]
 
 
