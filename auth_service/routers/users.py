@@ -87,7 +87,6 @@ def _fmt(u: dict) -> dict:
 
     Raises:
         KeyError: If the user document is missing required fields.
-
     """
     return {
         "id":         str(u["_id"]),

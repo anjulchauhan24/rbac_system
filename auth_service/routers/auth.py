@@ -28,7 +28,7 @@ def _find_user(username: str) -> Optional[dict]:             # ← fixed: was di
         username (str): The username to search for in the database
 
     Returns:
-        dict | None: The user document if found, otherwise None
+        Optional(dict) | None: The user document if found, otherwise None
     """
     return get_db().users.find_one({"username": username})
 
@@ -88,12 +88,11 @@ def verify_token(token: str = Query(..., description="The JWT to verify")):
         token (str): The JWT token to verify
 
     Returns:
-        VerifyResponse(Object) validity(bool): if TRUE
-        returns : username(str), user_id(str), role(str))
+        VerifyResponse(Object): valid(bool), username(str), user_id(str), role(str))
 
     Raises:
         HTTPException(401): wrong username or password
-        HTTPException(401): If token is invalid, expired, or user not found/inactive
+        HTTPException(401): If token is invalid / expired, or user not found/inactive
     """
     try:
         payload = decode_token(token)

@@ -206,7 +206,7 @@ def get_my_change_requests(
     list of all change request by current user
 
     Args:
-
+        current_user (dict): The currently authenticated user, must have salesperson role.
 
     Returns:
         list: A list of formatted change request objects belonging to the current user.
