@@ -17,14 +17,35 @@ bearer_scheme = HTTPBearer()
 
 
 def decode_token(token: str) -> dict:
-    """Decode JWT token. Raises JWTError if invalid or expired."""
+    """
+    Decode JWT token using the configured secret key and algorithm.
+
+    Args:
+        token (str): The JWT token to decode.
+
+    Returns:
+        dict: The decoded token payload.
+
+    Raises:
+        JWTError: If the token is invalid or expired."""
     return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
 
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> dict:
-    """Decode JWT token and return active user from MongoDB."""
+    """
+    Decode JWT token and return active user from MongoDB.
+
+    Args:
+        credentials (HTTPAuthorizationCredentials): The HTTP authorization credentials.
+
+    Returns:
+        dict: The active user from MongoDB.
+
+    Raises:
+        HTTPException(401): If the token is invalid/expired or the user is not found.
+    """
     token = credentials.credentials
     try:
         payload = decode_token(token)
@@ -46,12 +67,16 @@ def get_current_user(
 
 def require_roles(*roles: str):
     """
-    Role-based access control for data operations.
-    
-    Usage:
-        @router.get("/endpoint")
-        def endpoint(user = Depends(require_roles("manager", "hr"))):
-            ...
+    Dependency factory to enforce role-based access control.
+
+    Args:
+        *roles (str): Allowed roles for the endpoint.
+
+    Returns:
+        Callable: A dependency function that checks the user's role.
+        
+    Raises:
+        HTTPException(403): If the user's role is not in the allowed roles - access denied.
     """
     def checker(current_user: dict = Depends(get_current_user)) -> dict:
         if current_user["role"] not in roles:

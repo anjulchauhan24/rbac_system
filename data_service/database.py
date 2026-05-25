@@ -31,10 +31,33 @@ def get_auth_db() -> Database:
 
 
 def get_data_db() -> Database:
-    """rbac_data_db — change_requests + data collections."""
+    """
+    data_db — change_requests collection.
+
+    Args:
+        None
+
+    Returns:
+        Database: MongoDB database object for the data database.
+
+    Raises:
+        pymongo.errors.ConnectionError: If the connection to MongoDB fails.
+    """
     return _get_client()[MONGODB_DATA_DB_NAME]
 
 
 def ensure_indexes() -> None:
+    """
+    Ensure indexes for the collections in both databases.
+    
+    Args:
+        None
+
+    Returns:
+        None
+        
+    Raises:
+        pymongo.errors.PyMongoError: If there is an error creating indexes.
+    """
     get_data_db().change_requests.create_index([("status", ASCENDING)])
     get_data_db().change_requests.create_index([("requester_username", ASCENDING)])

@@ -36,6 +36,19 @@ DEFAULT_USERS = [
 
 
 def init():
+    """
+    Initialize MongoDB with default users and indexes.
+
+    Args:
+        None
+
+    Returns:
+        None
+        
+    Raises:
+        pymongo.errors.ConnectionError: If the connection to MongoDB fails.
+        pymongo.errors.PyMongoError: If there is an error creating indexes or inserting documents.
+    """
     print("Connecting to MongoDB...")
     db = get_db()
     db.command("ping")
