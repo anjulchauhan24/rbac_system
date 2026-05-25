@@ -8,6 +8,7 @@ Route order matters in FastAPI.  Static paths and "sub-resource" paths
 (/{category}/search, /{category}/download) are always declared BEFORE
 the catch-all /{category}/{doc_id} pair.
 """
+from ast import If
 import io
 from datetime import datetime
 from typing import Optional
@@ -175,14 +176,14 @@ def get_all_change_requests(
 ):
     """
     API endpoint to get all change requests with optional status filtering.
-    
+
     Args:
         status_filter (Optional[str]): Filter change requests by status (pending, approved, rejected).
         current_user (dict): The currently authenticated user, must have manager role.
 
     Returns:
         A list of change requests matching the filter criteria, sorted by creation date (newest first).
-        
+
     Raises:
         None.
     """
@@ -235,13 +236,19 @@ def resolve_change_request(
     Args:
         request_id (str): Change request ID.
         current_user (dict): The currently authenticated user, must have manager role.
+        body (ResolveDecision): The decision to approve or reject the change request.
 
     Returns:
         change_request (dict): Change request object.
+        message (str): A message indicating the result of the operation.
+        action_performed (str): The action that was performed if the request was approved (e.g., "update" or "delete").
+        result (dict): The result of the action performed, such as the updated document or deleted
 
     Raises:
         HTTPException (400): Invalid request ID.
-           
+        HTTPException (404): Change request not found.
+        HTTPException (409): Change request already resolved.
+
     """
     if body.decision not in ("approved", "rejected"):
         raise HTTPException(status_code=400,
@@ -297,6 +304,23 @@ async def upload_file(
     file:            UploadFile    = File(...),
     current_user:    dict          = Depends(require_roles("manager", "salesperson")),
 ):
+    """
+    API endpoint to upload a CSV or Excel file and store its data in MongoDB.
+
+    Args:
+    category (str): The category for the uploaded data. Use 'others' to specify a custom category.
+    custom_category (Optional[str]): The custom category name to use if category is 'others'.
+    file (UploadFile): The file to be uploaded. Must be a CSV or Excel file.
+    current_user (dict): The currently authenticated user, must have manager or salesperson role.
+
+    Returns:
+    dict: A dictionary containing a success message, details of the uploaded data, and information about the user who uploaded the file and their role.
+
+    Raises:
+    HTTPException (400):If the uploaded file is not a CSV or Excel file
+    HTTPException (400):If the uploaded file is empty
+
+    """
     if category.strip().lower() == "others":
         if not custom_category or not custom_category.strip():
             raise HTTPException(
@@ -346,6 +370,23 @@ def submit_change_request(
     body:         ChangeRequestCreate,
     current_user: dict = Depends(require_roles("salesperson")),
 ):
+    """
+    API endpoint for salespeople to submit a change request for updating or deleting a document.
+
+    Args:
+        body (ChangeRequestCreate): The details of the change request, including category, document ID, action (update or delete), reason for the request, and new data if it's an update.
+        current_user (dict): The currently authenticated user, must have salesperson role.
+
+    Returns:
+        dict: A dictionary containing a message confirming the submission of the change request, the ID of the created request, and details about the requested change.
+
+    Raises:
+        HTTPException (400): If the action is not 'update' or 'delete', or if new_data is not provided for an update action.
+        HTTPException (404): If the specified category or document is not found.
+        HTTPException (400): If the doc_id format is invalid.
+
+
+    """
     if body.action not in ("delete", "update"):
         raise HTTPException(status_code=400,
                             detail="action must be 'delete' or 'update'.")
@@ -420,6 +461,23 @@ def search_category(
     page_size: int = Query(50, ge=1, le=500),
     current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
 ):
+    """
+    API endpoint to search documents in a specific category by any field.
+
+    Args:
+        category (str): The category to search within.
+        q (str): The search term to look for in the specified field(s).
+        field (Optional[str]): The specific field/column to search in. If omitted, the search will be performed across all text fields.
+        page (int): The page number for pagination (default is 1).
+        page_size (int): The number of results per page for pagination (default is 50, maximum is 500).
+        current_user (dict): The currently authenticated user, must have manager, salesperson, or hr role.
+
+    Returns:
+        dict: A dictionary containing the search results(category,query, field searched, total matches found, pagination details, and the list of matching documents).
+
+    Raises:
+        HTTPException (404): If the specified category does not exist.
+       """
     if not category_exists(category):
         raise HTTPException(
             status_code=404,
@@ -452,6 +510,18 @@ def download_category_csv(
     category:     str,
     current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
 ):
+    """
+    API endpoint to download all documents in a specific category as a CSV file.
+    Args:
+        category (str): The category to download.
+        current_user (dict): The currently authenticated user, must have manager, salesperson, or hr role.
+
+    Returns:
+        StreamingResponse: A streaming response containing the CSV data, with appropriate headers for file download.
+
+    Raises:
+        HTTPException (404): If the specified category does not exist.
+    """
     if not category_exists(category):
         raise HTTPException(
             status_code=404,
@@ -473,6 +543,19 @@ def get_category_fields(
     category:     str,
     current_user: dict = Depends(get_current_user),
 ):
+    """
+    API endpoint to list available fields/columns in a specific category.
+
+    Args:
+        category (str): The category to list fields for.
+        current_user (dict): The currently authenticated user.
+
+    Returns:
+        dict: A dictionary containing the category name and a list of available fields/columns in that category.
+
+    Raises:
+        HTTPException (404): If the specified category does not exist.
+    """
     if not category_exists(category):
         raise HTTPException(status_code=404,
                             detail=f"Category '{category}' not found.")
@@ -489,6 +572,20 @@ def get_category_data(
     page_size: int = Query(50, ge=1, le=500),
     current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
 ):
+    """
+    API endpoint to read paginated documents from a specific category.
+    Args:
+        category (str): The category to read documents from.
+        page (int): The page number to retrieve.
+        page_size (int): The number of documents to retrieve per page.
+        current_user (dict): The currently authenticated user.
+
+    Returns:
+        dict: A dictionary containing the category name, total number of documents, current page, page size, total pages, available fields, and the list of documents for the current page.
+
+    Raises:
+        HTTPException (404): If the specified category does not exist.
+    """
     if not category_exists(category):
         raise HTTPException(
             status_code=404,
@@ -518,6 +615,21 @@ def update_doc(
     body:         DocUpdateRequest,
     current_user: dict = Depends(require_roles("manager")),
 ):
+    """
+    API endpoint to update a document by its ID.
+    Args:
+        category (str): The category of the document to update.
+        doc_id (str): The ID of the document to update.
+        body (DocUpdateRequest): The request body containing the fields to update and their new values.
+        current_user (dict): The currently authenticated user, must have manager role.
+
+    Returns:
+        dict: A dictionary containing a message confirming the update, the document ID, and the updated document data.
+
+    Raises:
+        HTTPException (400): If the update data is invalid or if the document ID format is invalid.
+        HTTPException (404): If the specified category or document is not found."""
+
     try:
         updated = update_document(category, doc_id, body.updates)
         return {"message": "Document updated.", "doc_id": doc_id, "data": updated}
