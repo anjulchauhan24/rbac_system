@@ -28,6 +28,7 @@ from data_service.utils.file_handler import (
     get_all_as_csv,
     update_document,
     delete_document,
+    delete_category,
     list_categories,
     category_exists,
     get_field_names,
@@ -308,17 +309,17 @@ async def upload_file(
     API endpoint to upload a CSV or Excel file and store its data in MongoDB.
 
     Args:
-    category (str): The category for the uploaded data. Use 'others' to specify a custom category.
-    custom_category (Optional[str]): The custom category name to use if category is 'others'.
-    file (UploadFile): The file to be uploaded. Must be a CSV or Excel file.
-    current_user (dict): The currently authenticated user, must have manager or salesperson role.
+        category (str): The category for the uploaded data. Use 'others' to specify a custom category.
+        custom_category (Optional[str]): The custom category name to use if category is 'others'.
+        file (UploadFile): The file to be uploaded. Must be a CSV or Excel file.
+        current_user (dict): The currently authenticated user, must have manager or salesperson role.
 
     Returns:
-    dict: A dictionary containing a success message, details of the uploaded data, and information about the user who uploaded the file and their role.
+        dict: A dictionary containing a success message, details of the uploaded data, and information about the user who uploaded the file and their role.
 
     Raises:
-    HTTPException (400):If the uploaded file is not a CSV or Excel file
-    HTTPException (400):If the uploaded file is empty
+        HTTPException (400): If the uploaded file is not a CSV or Excel file
+        HTTPException (400): If the uploaded file is empty
 
     """
     if category.strip().lower() == "others":
@@ -477,7 +478,8 @@ def search_category(
 
     Raises:
         HTTPException (404): If the specified category does not exist.
-       """
+        HTTPException (400): If the search query is invalid or if the specified field does not exist in the category.
+    """
     if not category_exists(category):
         raise HTTPException(
             status_code=404,
@@ -562,48 +564,6 @@ def get_category_fields(
     return {"category": category, "fields": get_field_names(category)}
 
 
-@router.get(
-    "/{category}",
-    summary="Read paginated documents (all roles)",
-)
-def get_category_data(
-    category:  str,
-    page:      int = Query(1,  ge=1),
-    page_size: int = Query(50, ge=1, le=500),
-    current_user: dict = Depends(require_roles("manager", "salesperson", "hr")),
-):
-    """
-    API endpoint to read paginated documents from a specific category.
-    Args:
-        category (str): The category to read documents from.
-        page (int): The page number to retrieve.
-        page_size (int): The number of documents to retrieve per page.
-        current_user (dict): The currently authenticated user.
-
-    Returns:
-        dict: A dictionary containing the category name, total number of documents, current page, page size, total pages, available fields, and the list of documents for the current page.
-
-    Raises:
-        HTTPException (404): If the specified category does not exist.
-    """
-    if not category_exists(category):
-        raise HTTPException(
-            status_code=404,
-            detail=f"Category '{category}' not found. Upload a file to create it.",
-        )
-    skip = (page - 1) * page_size
-    docs, total = read_category_data(category, skip=skip, limit=page_size)
-    fields = get_field_names(category)
-    return {
-        "category":    category,
-        "total_docs":  total,
-        "page":        page,
-        "page_size":   page_size,
-        "total_pages": -(-total // page_size),
-        "fields":      fields,
-        "data":        docs,
-    }
-
 
 @router.put(
     "/{category}/{doc_id}",
@@ -670,3 +630,42 @@ def delete_doc(
         raise HTTPException(status_code=400, detail=str(exc))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    
+
+@router.delete(
+    "/{category}",
+    summary="Manager: delete an entire category and all its documents",
+)
+def delete_entire_category(
+    category:     str,
+    current_user: dict = Depends(require_roles("manager")),
+):
+    """
+    Permanently drop an entire category (MongoDB collection) and every document in it.
+
+    Args:
+        category (str): The category to delete.
+        current_user (dict): Must have manager role.
+
+    Returns:
+        dict: Confirmation message, category, documents_deleted, deleted_by.
+
+    Raises:
+        HTTPException (404): Category not found.
+    """
+    if not category_exists(category):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Category '{category}' not found.",
+        )
+    try:
+        result = delete_category(category)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    return {
+        "message":           f"Category '{category}' deleted successfully.",
+        "category":          result["category"],
+        "documents_deleted": result["documents_deleted"],
+        "deleted_by":        current_user["username"],
+    }

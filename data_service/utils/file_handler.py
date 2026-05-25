@@ -359,3 +359,31 @@ def delete_document(category: str, doc_id: str) -> dict:
         raise KeyError(f"Document '{doc_id}' not found in category '{category}'.")
     col.delete_one({"_id": oid})
     return _serialize([doc])[0]
+
+
+# ── Delete entire category ────────────────────────────────────────────────────────────────────
+
+def delete_category(category: str) -> dict:
+    """
+    Drop an entire category (MongoDB collection) and return a summary.
+ 
+    Args:
+        category (str): The category name to delete.
+ 
+    Returns:
+        dict: Summary with category name and count of documents deleted.
+ 
+    Raises:
+        KeyError: If the category does not exist.
+    """
+    col = _col(category)
+    total = col.count_documents({})
+    if total == 0 and category not in list_categories():
+        raise KeyError(f"Category '{category}' not found.")
+ 
+    count = col.count_documents({})
+    get_data_db().drop_collection(col.name)
+    return {
+        "category":        category,
+        "documents_deleted": count,
+    }
