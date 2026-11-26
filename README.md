@@ -2,15 +2,28 @@
 
 [GitHub repository](https://github.com/anjulchauhan24/rbac_system)
 
-Sales teams need to import and search shared business records while managers control edits and deletions and HR manages employee accounts. When everyone works from shared spreadsheets, it is hard to give sales staff enough access to do their work while keeping destructive changes under review. RBAC System puts these actions behind two APIs. Sales staff can upload records and request corrections, managers can apply or review changes, and HR can assign roles and deactivate accounts.
+## Problem statement
 
-## Features and stack
+Sales, managers, and HR often work with the same business records, but each team needs a different level of access. Sales needs to import and find records quickly. Managers need to review corrections and deletions before they affect shared data. HR needs to assign roles and deactivate accounts as people change jobs or leave. A shared spreadsheet makes it hard to enforce those boundaries without slowing everyone down.
+
+RBAC System gives each team the access it needs through two APIs. Sales can upload and search records, then submit an update or deletion for manager approval. Managers can act directly or resolve requests, and HR manages accounts and roles. Each protected request checks the user's current role and account status so access changes take effect on the next request.
+
+## Tech stack
+
+| Layer | Technology | How it is used |
+| --- | --- | --- |
+| API | ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-00796B?style=flat-square&logo=fastapi&logoColor=white) ![Pydantic](https://img.shields.io/badge/Pydantic-A91B4B?style=flat-square&logo=pydantic&logoColor=white) | FastAPI serves the Auth and Data APIs through Uvicorn. Pydantic validates request and response models. |
+| Database | ![MongoDB](https://img.shields.io/badge/MongoDB-00684A?style=flat-square&logo=mongodb&logoColor=white) | PyMongo connects to the account and data databases. MongoDB stores users, category records, and change requests. |
+| Authentication | ![JSON Web Tokens](https://img.shields.io/badge/JSON%20Web%20Tokens-30363D?style=flat-square&logo=jsonwebtokens&logoColor=white) | `python-jose` signs and verifies JWTs. Passlib and bcrypt handle password hashing. |
+| Spreadsheets | ![pandas](https://img.shields.io/badge/pandas-150458?style=flat-square&logo=pandas&logoColor=white) | pandas reads upload files and generates CSV exports. openpyxl and xlrd support Excel imports. |
+
+See the pinned [dependency manifest](requirements.txt) for package versions.
+
+## Features
 
 - **Authentication and user administration.** JSON login issues a signed JWT. HR creates users, assigns roles, updates account details, and toggles account access. Managers can look up users.
 - **Data management.** CSV and Excel uploads append rows to MongoDB category collections. Users can discover categories, inspect fields, search with pagination, and download a category as CSV. Managers can update or delete rows or drop a category.
 - **Change review.** Salespeople request updates or deletions and track their own requests. Managers review pending requests and approve or reject them.
-
-Both services use Python, FastAPI, Uvicorn, Pydantic, and `python-dotenv`. PyMongo connects to MongoDB, `python-jose` handles JWTs, and Passlib uses bcrypt for password hashing. The Data Service uses pandas, openpyxl, and xlrd for spreadsheets. See the pinned [dependency manifest](requirements.txt).
 
 ## Architecture
 
